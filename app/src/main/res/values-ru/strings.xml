@@ -1,0 +1,47 @@
+<resources>
+    <string name="customizer_description">Настройка шторки и экрана блокировки ColorOS.</string>
+    <string name="customizer_home">Главная</string>
+    <string name="customizer_modules">Модули</string>
+    <string name="dashboard_device">Устройство</string>
+    <string name="dashboard_developer">Разработчик</string>
+    <string name="dashboard_donate">Поддержать проект</string>
+    <string name="dashboard_link_error">Не удалось открыть ссылку.</string>
+    <string name="customizer_settings">Настройки</string>
+    <string name="customizer_back">Назад</string>
+    <string name="customizer_usage">Управление плитками</string>
+    <string name="customizer_diagnostics">Диагностика</string>
+    <string name="customizer_about">О приложении</string>
+    <string name="customizer_version">Версия приложения</string>
+    <string name="control_centre">Шторка управления</string>
+    <string name="control_centre_summary">Размер и расположение плиток.</string>
+    <string name="widgets_summary">Фото, текст, календарь и ярлыки приложений.</string>
+    <string name="enable_grid">Изменяемые плитки</string>
+    <string name="enable_grid_help">Выключите, чтобы вернуться к штатной раскладке ColorOS.</string>
+    <string name="grid_edit_title">Изменить раскладку</string>
+    <string name="grid_edit_help">Нажмите на карандаш в шторке и перетащите нужную плитку.</string>
+    <string name="grid_resize_title">Изменить размер плитки</string>
+    <string name="grid_resize_help">Потяните за ручку в правом нижнем углу плитки.</string>
+    <string name="grid_legacy_help">Если переходите с Control Centre Grid, отключите старый модуль в LSPosed, перезапустите System UI и включите изменяемые плитки здесь.</string>
+    <string name="lsposed_help">В LSPosed включите Yamada для System UI и «Обои и стиль», затем перезапустите эти процессы или телефон.</string>
+    <string name="lsposed_connected">Подключён</string>
+    <string name="lsposed_disconnected">Отключён</string>
+    <string name="customizer_save_error">Не удалось сохранить настройку.</string>
+    <string name="report_export">Поделиться багрепортом</string>
+    <string name="report_contents">Прошивка, состояние модулей и журналы по выбору.</string>
+    <string name="apks_export">Поделиться системными APK</string>
+    <string name="apks_contents">Файлы APK для System UI, «Обои и стиль» и их плагинов.</string>
+    <string name="report_exporting">Подготовка архива…</string>
+    <string name="report_include_logs">Добавить журналы модулей</string>
+    <string name="report_logs_help">Собрать недавние сообщения модулей Yamada из logcat. Нужен root-доступ.</string>
+    <string name="report_logs_unavailable">Журналы модулей недоступны.</string>
+    <string name="report_failed">Не удалось подготовить багрепорт.</string>
+    <string name="apks_incomplete">Часть системных APK недоступна. В архив вошли файлы, которые удалось прочитать.</string>
+    <string name="apks_failed">Не удалось подготовить архив с системными APK.</string>
+    <string name="report_share_unavailable">Системное меню «Поделиться» недоступно.</string>
+    <plurals name="widgets_configured">
+        <item quantity="one">Настроен %d виджет</item>
+        <item quantity="few">Настроено %d виджета</item>
+        <item quantity="many">Настроено %d виджетов</item>
+        <item quantity="other">Настроено %d виджета</item>
+    </plurals>
+</resources>
