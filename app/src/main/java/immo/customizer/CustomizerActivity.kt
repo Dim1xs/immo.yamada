@@ -1,5 +1,6 @@
 package immo.customizer
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
@@ -32,7 +33,10 @@ import immo.yamada.WidgetActivity
 import immo.yamada.WidgetSettings
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
+import io.github.suqi8.coui.kmp.layout.DialogButtonBar
+import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.window.WindowDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -44,6 +48,18 @@ open class CustomizerActivity : ComponentActivity() {
         REPORT(R.string.report_export, R.string.report_logs_unavailable, R.string.report_failed),
         APKS(R.string.apks_export, R.string.apks_incomplete, R.string.apks_failed),
     }
+    private enum class Restart(val title: Int, val description: Int, val command: String) {
+        SYSTEM_UI(
+            R.string.restart_system_ui,
+            R.string.restart_system_ui_help,
+            "pid=\$(/system/bin/pidof -s ${WidgetSettings.SYSTEM_UI}) && kill -TERM \"\$pid\"",
+        ),
+        WALLPAPERS(
+            R.string.restart_wallpapers,
+            R.string.restart_wallpapers_help,
+            "/system/bin/am force-stop --user current ${WidgetSettings.EDITOR}",
+        ),
+    }
     private val page by lazy {
         if (this is CustomizerDetailActivity) {
             Page.entries.firstOrNull { it.name == intent.getStringExtra("page") } ?: Page.HOME
@@ -53,6 +69,7 @@ open class CustomizerActivity : ComponentActivity() {
     private var gridEnabled by mutableStateOf(false)
     private var widgetCount by mutableIntStateOf(0)
     private var exporting by mutableStateOf<Export?>(null)
+    private var restarting by mutableStateOf<Restart?>(null)
     private var standaloneGrid by mutableStateOf(false)
     private val moduleConnection get() = (application as LockeryApplication).moduleConnected
     private val version by lazy {
@@ -126,7 +143,7 @@ open class CustomizerActivity : ComponentActivity() {
                 if (archive.incomplete) toast(kind.incomplete)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: android.content.ActivityNotFoundException) {
+            } catch (_: ActivityNotFoundException) {
                 toast(R.string.report_share_unavailable)
             } catch (_: Exception) {
                 toast(kind.failed)
@@ -138,10 +155,39 @@ open class CustomizerActivity : ComponentActivity() {
 
     private fun toast(message: Int) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
+    private fun restart(target: Restart) {
+        if (restarting != null || exporting != null) return
+        val wallpapers = if (target == Restart.WALLPAPERS) {
+            Intent(Intent.ACTION_SET_WALLPAPER).setPackage(WidgetSettings.EDITOR)
+        } else null
+        if (wallpapers != null && wallpapers.resolveActivity(packageManager) == null) {
+            toast(R.string.restart_wallpapers_unavailable)
+            return
+        }
+        restarting = target
+        lifecycleScope.launch {
+            try {
+                if (!withContext(Dispatchers.IO) { runRootCommand(target.command, 60) }) {
+                    toast(R.string.restart_failed)
+                } else if (wallpapers != null) {
+                    startActivity(wallpapers)
+                } else {
+                    toast(R.string.restart_system_ui_started)
+                }
+            } catch (_: ActivityNotFoundException) {
+                toast(R.string.restart_wallpapers_unavailable)
+            } catch (_: SecurityException) {
+                toast(R.string.restart_wallpapers_unavailable)
+            } finally {
+                restarting = null
+            }
+        }
+    }
+
     private fun openDashboardLink(url: String) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-        } catch (_: android.content.ActivityNotFoundException) {
+        } catch (_: ActivityNotFoundException) {
             toast(R.string.dashboard_link_error)
         }
     }
@@ -208,13 +254,13 @@ open class CustomizerActivity : ComponentActivity() {
                         SettingsRow(
                             colors, stringResource(Export.REPORT.title),
                             stringResource(if (exporting == Export.REPORT) R.string.report_exporting else R.string.report_contents),
-                            enabled = exporting == null, onClick = { export(Export.REPORT, includeLogs) },
+                            enabled = exporting == null && restarting == null, onClick = { export(Export.REPORT, includeLogs) },
                         )
                         SettingsDivider(colors)
                         SettingsRow(
                             colors, stringResource(Export.APKS.title),
                             stringResource(if (exporting == Export.APKS) R.string.report_exporting else R.string.apks_contents),
-                            enabled = exporting == null, onClick = { export(Export.APKS) },
+                            enabled = exporting == null && restarting == null, onClick = { export(Export.APKS) },
                         )
                         SettingsDivider(colors)
                         SettingsToggle(
@@ -222,6 +268,7 @@ open class CustomizerActivity : ComponentActivity() {
                             includeLogs, enabled = exporting == null,
                         ) { includeLogs = it }
                     }
+                    RestartSettings(colors)
                     SettingsGroup(colors, stringResource(R.string.customizer_about)) {
                         SettingsRow(
                             colors, "LSPosed",
@@ -233,6 +280,40 @@ open class CustomizerActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun RestartSettings(colors: SettingsColors) {
+        var target by rememberSaveable { mutableStateOf(Restart.SYSTEM_UI) }
+        var confirm by rememberSaveable { mutableStateOf(false) }
+        SettingsGroup(colors, stringResource(R.string.restart_group)) {
+            Restart.entries.forEachIndexed { index, item ->
+                if (index > 0) SettingsDivider(colors)
+                SettingsRow(
+                    colors, stringResource(item.title),
+                    stringResource(if (restarting == item) R.string.restart_in_progress else item.description),
+                    enabled = restarting == null && exporting == null,
+                    onClick = {
+                        target = item
+                        confirm = true
+                    },
+                )
+            }
+        }
+        WindowDialog(
+            show = confirm,
+            title = stringResource(target.title),
+            summary = stringResource(target.description),
+            onDismissRequest = { confirm = false },
+        ) {
+            DialogButtonBar(
+                negative = DialogButtonBarAction(stringResource(android.R.string.cancel)) { confirm = false },
+                positive = DialogButtonBarAction(stringResource(R.string.restart_confirm)) {
+                    confirm = false
+                    restart(target)
+                },
+            )
         }
     }
 

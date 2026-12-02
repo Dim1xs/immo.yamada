@@ -22,6 +22,7 @@ interface TileSource {
     default void releaseView(View view) {}
     default boolean nativeTouch(TileLayout.Span span) { return false; }
     default boolean reuseViewOnResize() { return false; }
+    default void resizeView(View view, TileLayout.Span span) {}
     default void updateShape(View view, float widthProgress) {}
     default View resizeContent(View view) { return null; }
     default void click(View view) {}

@@ -143,7 +143,7 @@ internal object BugReport {
         val staged = File.createTempFile("system-apk-", ".apk", context.cacheDir)
         try {
             val quotedPath = "'${source.absolutePath.replace("'", "'\\''")}'"
-            if (!runSu("exec /system/bin/cat $quotedPath", staged, 60) || staged.length() == 0L) {
+            if (!runRootCommand("exec /system/bin/cat $quotedPath", 60, staged) || staged.length() == 0L) {
                 return false
             }
             staged.inputStream().use { writeApk(entry, it) }
@@ -168,7 +168,7 @@ internal object BugReport {
     private suspend fun moduleLogs(context: Context): String? {
         val file = File.createTempFile("module-logcat-", ".txt", context.cacheDir)
         try {
-            if (!runSu(logCommand, file, 20)) return null
+            if (!runRootCommand(logCommand, 20, file)) return null
             return RandomAccessFile(file, "r").use { log ->
                 val start = (log.length() - LOG_LIMIT).coerceAtLeast(0)
                 log.seek(start)
@@ -181,27 +181,6 @@ internal object BugReport {
             return null
         } finally {
             file.delete()
-        }
-    }
-
-    private suspend fun runSu(command: String, output: File, timeoutSeconds: Long): Boolean {
-        val process = try {
-            ProcessBuilder("su", "-c", command)
-                .redirectOutput(output).redirectError(File("/dev/null")).start()
-        } catch (_: IOException) {
-            return false
-        } catch (_: SecurityException) {
-            return false
-        }
-        try {
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
-            do {
-                currentCoroutineContext().ensureActive()
-                if (process.waitFor(250, TimeUnit.MILLISECONDS)) return process.exitValue() == 0
-            } while (System.nanoTime() < deadline)
-            return false
-        } finally {
-            if (process.isAlive) process.destroyForcibly()
         }
     }
 

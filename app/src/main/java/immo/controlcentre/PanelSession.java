@@ -108,6 +108,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private final View personal, other, indicator;
     private final TileGrid.Scroller scroll;
     private final TileGrid grid;
+    private final NativeWidgets.SliderPair sliderPair;
     private final GridPreferences preferences;
     private final SharedPreferences settings;
     private final KeyguardManager keyguard;
@@ -148,6 +149,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         indicator = (View) api.indicator.get(controller);
         model = api.viewModel.get(personalController);
         Context context = root.getContext();
+        sliderPair = NativeWidgets.SliderPair.create(api.widgets, other.getContext(), model);
         keyguard = context.getSystemService(KeyguardManager.class);
         Context storage = context.createDeviceProtectedStorageContext();
         this.settings = settings;
@@ -185,7 +187,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     @Override public boolean onPreDraw() {
         if (closed) return true;
         try {
-            boolean eligible = enabled && !keyguard.isKeyguardLocked()
+            boolean eligible = enabled && !keyguard.isDeviceLocked()
                     && root.getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT
                     && !api.disabled.getBoolean(controller)
                     && !Boolean.TRUE.equals(api.flowValue.invoke(api.specialMode.invoke(api.specialModeProvider)));
@@ -198,7 +200,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 readTiles(state);
                 lastState = state;
             }
-            if (unsupported || !grid.hasTiles()) {
+            if (unsupported || !grid.hasTiles() || (sliderPair != null && sliderPair.failed())) {
                 deactivate();
                 return true;
             }
@@ -292,14 +294,18 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     private void mirrorVerticalRows(boolean editing, boolean expanded) throws ReflectiveOperationException {
-        if (editing || (expanded && !verticalActive)) {
+        if (editing) {
             settleVerticalRows();
             return;
         }
         PanelAnimation animation = api.animation;
         Object animator = animation.animator.invoke(controller);
-        boolean atRest = expanded && !(boolean) animation.fractionRunning.invoke(animator)
-                && (boolean) animation.isIdle.invoke(animation.springSystem.get(animation.elementsChain.invoke(animator)));
+        Object chain = animation.elementsChain.invoke(animator);
+        // The native overscroll spring can still hold the rows while the rebound chain is idle.
+        boolean atRest = expanded && !animation.draggingPastEnd.getBoolean(chain)
+                && !(boolean) animation.fractionRunning.invoke(animator)
+                && (boolean) animation.isIdle.invoke(animation.springSystem.get(chain));
+        if (atRest && !verticalActive) return;
         nativeRows.clear();
         atRest &= readNativeRows(personalMotion, animator, atRest);
         atRest &= readNativeRows(otherMotion, animator, atRest);
@@ -479,7 +485,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 for (boolean brightness : new boolean[]{true, false}) {
                     String id = SystemControls.SLIDER_SPEC + (brightness ? "/brightness" : "/volume");
                     TileSource slider = entries.containsKey(id) ? entries.get(id).source()
-                            : new NativeWidgets.Slider(api.widgets, context, model, brightness);
+                            : new NativeWidgets.Slider(api.widgets, context, model, brightness, sliderPair);
                     result.put(id, new Entry(slider, value, target));
                 }
             } else {

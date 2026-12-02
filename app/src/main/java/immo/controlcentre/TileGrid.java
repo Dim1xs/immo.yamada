@@ -413,8 +413,12 @@ final class TileGrid extends ViewGroup {
 
     private void updateSizeTarget(TileView view, float dx, float dy) {
         TileLayout.Span origin = view.cell.span();
-        TileLayout.Span requested = TileLayout.resizeDetent(snap, resizeChoices.keySet(),
-                origin.columns() + dx / pitch(), origin.rows() + dy / pitch());
+        float columns = origin.columns() + dx / pitch(), rows = origin.rows() + dy / pitch();
+        if (view.source instanceof NativeWidgets.Media) {
+            columns = Math.max(1, Math.min(TileLayout.COLUMNS, columns));
+            rows = Math.max(1, Math.min(2, rows));
+        }
+        TileLayout.Span requested = TileLayout.resizeDetent(snap, resizeChoices.keySet(), columns, rows);
         if (!requested.equals(snap)) {
             resizeTargetLayout = requested.equals(origin) ? null : resizeChoices.get(requested);
             snap = requested;
@@ -866,8 +870,10 @@ final class TileGrid extends ViewGroup {
             if (next.equals(renderedSpan) && !blending) return;
             endActiveMorph();
             if (source.reuseViewOnResize() && nativeView != null) {
+                source.resizeView(nativeView, next);
                 renderedSpan = next;
                 blending = false;
+                updateAccessibility();
                 return;
             }
             int slot = TileLayout.SIZES.indexOf(next);
@@ -924,6 +930,10 @@ final class TileGrid extends ViewGroup {
         }
 
         void blendResize(float width, float height, int blur) {
+            if (nativeView instanceof MediaTileLayout media) {
+                media.setResizing(true);
+                return;
+            }
             blending = true;
             widthBlend = blendProgress(width);
             heightBlend = blendProgress(height);
@@ -1034,6 +1044,7 @@ final class TileGrid extends ViewGroup {
         }
 
         void finishResizeVisual() {
+            if (nativeView instanceof MediaTileLayout media) media.setResizing(false);
             setResizeBlur(0);
             syncRenderer(cell.span());
             material.invalidate();
@@ -1121,7 +1132,9 @@ final class TileGrid extends ViewGroup {
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
-            if (nativeView != null && source.reuseViewOnResize()) {
+            if (nativeView instanceof MediaTileLayout media) {
+                media.setGridMetrics(unit, pitch());
+            } else if (nativeView != null && source.reuseViewOnResize()) {
                 // The native slider resolves its corner radius during measurement.
                 float widthProgress = clampedProgress((MeasureSpec.getSize(widthSpec) - unit) / (float) pitch());
                 source.updateShape(nativeView, widthProgress);
@@ -1144,6 +1157,8 @@ final class TileGrid extends ViewGroup {
                     }
                 }
                 corner = round + (radius - round) * Math.min(widthProgress, heightProgress);
+            } else if (source instanceof NativeWidgets.Media media && nativeView != null) {
+                corner = media.cornerRadius(nativeView, corner);
             }
             grip.followCorner(Math.max(dp(2), corner));
         }

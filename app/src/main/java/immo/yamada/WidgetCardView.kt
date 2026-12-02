@@ -190,7 +190,7 @@ internal class WidgetCardView(
         photoJob?.cancel()
         photoJob = null
         removeCallbacks(retryBackground)
-        materialLayer?.background = null
+        materialLayer?.replaceBackground(null)
         if (registered) {
             preferences?.unregisterOnSharedPreferenceChangeListener(listener)
             registered = false
@@ -218,6 +218,11 @@ internal class WidgetCardView(
         if (systemBackground != null && !isAttachedToWindow) return
         val target = if (systemBackground == null) this else materialLayer ?: View(context).also {
             it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            it.addOnLayoutChangeListener { layer, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                    if (layer === materialLayer && isAttachedToWindow) invalidateBackground()
+                }
+            }
             addView(it, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             materialLayer = it
         }
@@ -225,7 +230,7 @@ internal class WidgetCardView(
             systemBackground?.invoke(target, backgroundMode)
         } else null
         if (material != null) {
-            target.background = material
+            target.replaceBackground(material)
             return
         }
         if (target.background == null || systemBackground == null) {
@@ -245,7 +250,13 @@ internal class WidgetCardView(
     private fun removeMaterialLayer() {
         val layer = materialLayer ?: return
         materialLayer = null
-        layer.background = null
+        layer.replaceBackground(null)
         removeView(layer)
+    }
+
+    private fun View.replaceBackground(drawable: Drawable?) {
+        if (background === drawable) return
+        (background as? SystemWidgetBlur.Background)?.release()
+        background = drawable
     }
 }

@@ -98,7 +98,7 @@ final class NativeTile implements TileSource {
             mediaBackground = pool.getMethod("getMediaPanelDrawable").invoke(resources);
             mediaTheme = pool.getMethod("getMediaPanelThemeDrawable").invoke(resources);
             Class<?> builder = loader.loadClass("com.oplus.systemui.qs.base.res.model.QSDrawableBuilder");
-            buildMaterial = builder.getMethod("build", View.class, boolean.class, Integer.class);
+            buildMaterial = resolveMaterialBuilder(builder);
             backgroundView = base.getMethod("getBg");
             backgroundLayer = base.getMethod("getBgDrawable");
             themeLayer = base.getMethod("getThemeDrawable");
@@ -106,6 +106,20 @@ final class NativeTile implements TileSource {
             setStateImmediately = base.getMethod("setStateImmediately", tileState);
             onStateChanged = base.getMethod("onStateChanged", tileState);
             onRecycle = base.getMethod("onRecycle");
+        }
+
+        private static Method resolveMaterialBuilder(Class<?> builder) throws NoSuchMethodException {
+            try {
+                return builder.getMethod("build", View.class, boolean.class, Integer.class);
+            } catch (NoSuchMethodException unavailable) {
+                return builder.getMethod("build", View.class, boolean.class);
+            }
+        }
+
+        Drawable material(Object builder, View host, boolean background) throws ReflectiveOperationException {
+            return (Drawable) (buildMaterial.getParameterCount() == 3
+                    ? buildMaterial.invoke(builder, host, background, null)
+                    : buildMaterial.invoke(builder, host, background));
         }
 
         View createTemplate(Context context, TileLayout.Span span) throws ReflectiveOperationException {
@@ -178,8 +192,8 @@ final class NativeTile implements TileSource {
             if (material == null || material.base() != base || material.theme() != theme
                     || bg.getDrawable() != material.baseLayer() || fg.getDrawable() != material.themeLayer()) {
                 View host = (View) api.backgroundView.invoke(renderer);
-                Drawable nextBase = (Drawable) api.buildMaterial.invoke(base, host, true, null);
-                Drawable nextTheme = (Drawable) api.buildMaterial.invoke(theme, host, false, null);
+                Drawable nextBase = api.material(base, host, true);
+                Drawable nextTheme = api.material(theme, host, false);
                 if (nextBase != null) {
                     bg.setDrawable(nextBase);
                     fg.setDrawable(nextTheme);

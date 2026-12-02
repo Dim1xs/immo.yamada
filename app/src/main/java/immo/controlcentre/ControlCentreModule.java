@@ -25,14 +25,18 @@ public final class ControlCentreModule extends XposedModule {
         if (!HOST.equals(process) || !HOST.equals(param.getPackageName())) return;
 
         List<HookHandle> hooks = new ArrayList<>();
+        String stage = "resolving ColorOS classes and members";
         try {
             PanelSession.Api api = new PanelSession.Api(param.getClassLoader());
             Method attach = api.controller.getDeclaredMethod("onViewAttached");
             Method detach = api.controller.getDeclaredMethod("onViewDetached");
             Method expand = api.controller.getDeclaredMethod("updatePanelExpanded", boolean.class);
-            hooks.add(api.animation.install(this, this::swipeSession));
+            stage = "registering animation hooks";
+            api.animation.install(this, this::swipeSession, hooks);
             api.widgets.install(this, hooks);
+            stage = "registering scroll hooks";
             installGridScrolling(param.getClassLoader(), hooks);
+            stage = "registering editor and panel lifecycle hooks";
             hooks.add(hook(api.sendIntent).intercept(chain -> {
                 if (api.addIntent.isInstance(chain.getArg(0))) {
                     try {
@@ -70,7 +74,10 @@ public final class ControlCentreModule extends XposedModule {
             log(Log.INFO, TAG, "Control centre hooks installed");
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             for (int i = hooks.size() - 1; i >= 0; i--) hooks.get(i).unhook();
-            log(Log.WARN, TAG, "Unsupported control centre contract", error);
+            String message = "Unsupported control centre contract while " + stage;
+            // LSPosed's tagged summary and logcat's exception can be collected separately.
+            log(Log.WARN, TAG, message + ": " + error);
+            Log.w(TAG, message, error);
         }
     }
 

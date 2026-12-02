@@ -19,6 +19,9 @@ final class SystemControls {
     static final String SLIDER_SPEC = "innerFake_brightness_volume";
 
     static class Media implements TileSource {
+        private static final List<TileLayout.Span> SIZES = List.of(
+                TileLayout.Span.SMALL, TileLayout.Span.WIDE, TileLayout.Span.LARGE,
+                TileLayout.Span.FULL_WIDE, TileLayout.Span.FULL_LARGE);
         private final Context context;
         private final MediaSessionManager sessions;
         private final AudioManager audio;
@@ -42,8 +45,10 @@ final class SystemControls {
 
         @Override public String id() { return MEDIA_SPEC; }
         @Override public TileLayout.Span defaultSize() { return TileLayout.Span.LARGE; }
-        @Override public TileLayout.Span allowedSize(TileLayout.Span proposed) { return proposed; }
-        @Override public List<TileLayout.Span> resizeSizes() { return TileLayout.SIZES; }
+        @Override public TileLayout.Span allowedSize(TileLayout.Span proposed) {
+            return proposed.equals(TileLayout.Span.TALL) ? TileLayout.Span.SMALL : proposed;
+        }
+        @Override public List<TileLayout.Span> resizeSizes() { return SIZES; }
 
         @Override public void start(Consumer<State> observer) {
             this.observer = observer;

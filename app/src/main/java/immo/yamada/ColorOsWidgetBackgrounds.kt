@@ -3,6 +3,8 @@ package immo.yamada
 import android.content.Context
 import android.database.ContentObserver
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
@@ -16,16 +18,26 @@ import java.util.WeakHashMap
 internal class ColorOsWidgetBackgrounds(
     private val pluginLoader: ClassLoader,
     private val module: XposedModule,
+    hostContext: Context,
 ) {
     private val cardClient = Class.forName("com.nearme.instant.xcard.CardClient", false, pluginLoader)
     private val getClient = cardClient.getMethod("getInstance")
     private val delegator = cardClient.getDeclaredField("mService").apply { isAccessible = true }
     private val service = delegator.type.getDeclaredField("service").apply { isAccessible = true }
     private val views = WeakHashMap<WidgetCardView, Int>()
-    private val engines = mutableMapOf<ClassLoader, Engine>()
+    private val engines = mutableMapOf<ClassLoader, Engine?>()
+    private val windowBlur by lazy {
+        if (hostContext.packageName == WidgetSettings.SYSTEM_UI) {
+            runCatching { SystemWidgetBlur(hostContext) }
+                .onFailure { Log.w(TAG, "SystemUI widget window blur unavailable", it) }
+                .getOrNull()
+        } else null
+    }
     private val main = Handler(Looper.getMainLooper())
     private var observingStroke = false
     private var loggedSetupError = false
+    private var loggedWindowBlur = false
+    private var loggedWindowError = false
 
     fun track(view: WidgetCardView, colorId: Int) {
         views[view] = colorId
@@ -59,12 +71,37 @@ internal class ColorOsWidgetBackgrounds(
     }
 
     fun create(view: View, mode: WidgetBackground, colorId: Int, isAod: Boolean): Drawable? {
+        val material = cardMaterial(view, mode, colorId, isAod)
+        val flatTint = material is ColorDrawable && (mode == WidgetBackground.BLUR || Color.alpha(material.color) < 255)
+        if (!isAod && (material == null || flatTint)) {
+            val nativeBlur = runCatching { windowBlur?.create(view) }.getOrElse {
+                if (!loggedWindowError) {
+                    loggedWindowError = true
+                    Log.w(TAG, "Could not attach the SystemUI widget window blur", it)
+                }
+                null
+            }
+            if (nativeBlur != null) {
+                if (!loggedWindowBlur) {
+                    loggedWindowBlur = true
+                    Log.i(TAG, "Widget background using SystemUI window blur")
+                }
+                return nativeBlur
+            }
+        }
+        return material
+    }
+
+    private fun cardMaterial(view: View, mode: WidgetBackground, colorId: Int, isAod: Boolean): Drawable? {
         return runCatching {
             val client = getClient.invoke(null)
             val worker = delegator.get(client)?.let { service.get(it) } ?: return null
             val loader = worker.javaClass.classLoader ?: return null
-            val activeEngine = engines.getOrPut(loader) { Engine(loader, module) }
-            val drawable = activeEngine.background(view, colorId, isAod, mode == WidgetBackground.BLUR)
+            if (!engines.containsKey(loader)) {
+                engines[loader] = null
+                engines[loader] = Engine(loader, module)
+            }
+            val drawable = engines[loader]?.background(view, colorId, isAod, mode == WidgetBackground.BLUR)
             if (drawable != null) Log.d(TAG, "$mode card background: ${drawable.javaClass.simpleName} (colorId=$colorId)")
             drawable
         }.getOrElse {

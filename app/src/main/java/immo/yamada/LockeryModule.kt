@@ -35,7 +35,7 @@ class LockeryModule : XposedModule() {
                 original
             }
             log(Log.INFO, TAG, "Waiting for the widget plugin in $host")
-        }.onFailure { log(Log.WARN, TAG, "Could not observe the widget plugin in $host", it) }
+        }.onFailure { logFailure("Could not observe the widget plugin in $host", it) }
     }
 
     @Synchronized
@@ -48,8 +48,13 @@ class LockeryModule : XposedModule() {
             log(Log.INFO, TAG, "Lockery widget bridge installed in $host")
         }.onFailure {
             seenLoaders.remove(loader)
-            log(Log.WARN, TAG, "Unsupported widget plugin in $host", it)
+            logFailure("Unsupported widget plugin in $host", it)
         }
+    }
+
+    private fun logFailure(message: String, failure: Throwable) {
+        log(Log.WARN, TAG, "$message: $failure")
+        Log.w(TAG, message, failure)
     }
 
     private companion object {

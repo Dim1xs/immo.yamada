@@ -10,6 +10,16 @@
     <string name="customizer_back">Назад</string>
     <string name="customizer_usage">Управление плитками</string>
     <string name="customizer_diagnostics">Диагностика</string>
+    <string name="restart_group">Перезапуск компонентов</string>
+    <string name="restart_system_ui">Перезапустить SystemUI</string>
+    <string name="restart_system_ui_help">Перезагружает шторку и экран блокировки. Строка состояния может ненадолго исчезнуть.</string>
+    <string name="restart_wallpapers">Перезапустить «Обои и стиль»</string>
+    <string name="restart_wallpapers_help">Закрывает и заново открывает редактор обоев и экрана блокировки.</string>
+    <string name="restart_confirm">Перезапустить</string>
+    <string name="restart_in_progress">Перезапуск…</string>
+    <string name="restart_system_ui_started">SystemUI перезапускается</string>
+    <string name="restart_wallpapers_unavailable">Не удалось открыть «Обои и стиль»</string>
+    <string name="restart_failed">Перезапуск не удался. Проверьте, что у Yamada есть root-доступ.</string>
     <string name="customizer_about">О приложении</string>
     <string name="customizer_version">Версия приложения</string>
     <string name="control_centre">Шторка управления</string>

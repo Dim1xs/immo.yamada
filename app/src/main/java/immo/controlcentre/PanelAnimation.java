@@ -25,7 +25,7 @@ final class PanelAnimation {
     final Method rowView, rowCount, animator, elementsChain, isIdle, isAnimating, fractionRunning;
     final Method swipeTargets, swipeAll, swipeLeading, swipeTrailing;
     final Constructor<?> swipeGroups;
-    final Field personalDelegate, otherDelegate, springSystem;
+    final Field personalDelegate, otherDelegate, springSystem, draggingPastEnd;
     static final String SWIPE_OVERFLOW_TAG = "tag_should_handle_ignore_parent_bounds_scroll";
 
     PanelAnimation(ClassLoader loader, Class<?> controller, Class<?> personal, Class<?> other)
@@ -41,18 +41,31 @@ final class PanelAnimation {
         elementsChain.setAccessible(true);
         isAnimating = animatorType.getMethod("isAnimating", View.class);
         fractionRunning = animatorType.getMethod("isFractionAnimationRunning");
-        springSystem = ControlCentreModule.field(elementsChain.getReturnType(), "springSystem");
+        Class<?> chainType = elementsChain.getReturnType();
+        springSystem = ControlCentreModule.field(chainType, "springSystem");
+        draggingPastEnd = ControlCentreModule.field(chainType, "isMotionMove");
         isIdle = springSystem.getType().getMethod("getIsIdle");
-        swipeTargets = controller.getDeclaredMethod("getExtraAnimationViews");
-        Class<?> triple = swipeTargets.getReturnType();
-        swipeGroups = triple.getConstructor(Object.class, Object.class, Object.class);
-        swipeAll = triple.getMethod("getFirst");
-        swipeLeading = triple.getMethod("getSecond");
-        swipeTrailing = triple.getMethod("getThird");
+        Method targets;
+        try {
+            targets = controller.getDeclaredMethod("getExtraAnimationViews");
+        } catch (NoSuchMethodException unavailable) {
+            // This pager animates the whole QS view, which already contains the grid.
+            Class<?> pager = loader.loadClass("com.oplus.systemui.separate.OplusPanelViewPagerController");
+            pager.getDeclaredMethod("access$setAlphaAndTranslationXForScrollX",
+                    pager, View.class, View.class, float.class, boolean.class);
+            targets = null;
+        }
+        swipeTargets = targets;
+        Class<?> triple = targets != null ? targets.getReturnType() : null;
+        swipeGroups = triple != null ? triple.getConstructor(Object.class, Object.class, Object.class) : null;
+        swipeAll = triple != null ? triple.getMethod("getFirst") : null;
+        swipeLeading = triple != null ? triple.getMethod("getSecond") : null;
+        swipeTrailing = triple != null ? triple.getMethod("getThird") : null;
     }
 
-    HookHandle install(ControlCentreModule module, Function<Object, PanelSession> swipeLookup) {
-        return module.hook(swipeTargets).intercept(chain -> {
+    void install(ControlCentreModule module, Function<Object, PanelSession> swipeLookup, List<HookHandle> hooks) {
+        if (swipeTargets == null) return;
+        hooks.add(module.hook(swipeTargets).intercept(chain -> {
             Object result = chain.proceed();
             PanelSession session = swipeLookup.apply(chain.getThisObject());
             if (result == null || session == null) return result;
@@ -62,7 +75,7 @@ final class PanelAnimation {
                     withGridTargets((List<?>) swipeAll.invoke(result), session, tiles.all()),
                     withGridTargets((List<?>) swipeLeading.invoke(result), session, List.of()),
                     withGridTargets((List<?>) swipeTrailing.invoke(result), session, tiles.trailing()));
-        });
+        }));
     }
 
     private List<View> withGridTargets(List<?> stock, PanelSession session, List<View> replacement) {

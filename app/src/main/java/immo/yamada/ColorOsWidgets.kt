@@ -11,6 +11,7 @@ import android.view.View
 import io.github.libxposed.api.XposedInterface.HookHandle
 import io.github.libxposed.api.XposedModule
 import java.lang.ref.WeakReference
+import java.lang.reflect.Modifier
 import java.util.WeakHashMap
 
 internal class ColorOsWidgets(
@@ -29,9 +30,11 @@ internal class ColorOsWidgets(
     private val bool = Boolean::class.javaPrimitiveType!!
     private val viewModel = type("${WIDGETS_PACKAGE}.container.viewmodel.InstantCardViewModel")
     private val clickState = type("${WIDGETS_PACKAGE}.container.state.ClickState")
-    private val clickStateConstructor = clickState.getConstructor(
-        int, String::class.java, List::class.java, bool,
-    )
+    private val clickStateConstructor = try {
+        clickState.getConstructor(int, String::class.java, List::class.java, bool)
+    } catch (_: NoSuchMethodException) {
+        clickState.getConstructor(int, String::class.java, List::class.java)
+    }
     private val sendClickState = viewModel.getMethod("sendClickState", clickState)
     private val widgetConstructor = type("com.oplus.keyguard.style.widgets.container.data.InstantCardWidget")
         .getConstructor(View::class.java, card, String::class.java, int, int, int)
@@ -62,14 +65,28 @@ internal class ColorOsWidgets(
     fun install(module: XposedModule) {
         val preferences by lazy { module.getRemotePreferences(WidgetSettings.PREFERENCES) }
         val settings = mutableMapOf<String, SharedPreferences>()
-        val backgrounds = runCatching { ColorOsWidgetBackgrounds(pluginContext.classLoader, module) }
+        val backgrounds = runCatching { ColorOsWidgetBackgrounds(pluginContext.classLoader, module, hostContext) }
             .onFailure { module.log(Log.WARN, TAG, "Could not resolve the ColorOS card material", it) }
             .getOrNull()
         val context = Context::class.java
-        val catalogSource = type("kswc.Ab")
         val catalogData = type("pantanal.app.bean.CardConfigsData")
-        val loadCatalog = catalogSource.getDeclaredMethod("a", catalogSource, String::class.java, Map::class.java)
-        check(loadCatalog.returnType == catalogData)
+        val loadCatalog = listOf("kswc.Ab", "t5.j").firstNotNullOfOrNull { name ->
+            try {
+                val source = type(name)
+                source.getDeclaredMethod("a", source, String::class.java, Map::class.java).takeIf {
+                    Modifier.isStatic(it.modifiers) && it.returnType == catalogData
+                }
+            } catch (_: ReflectiveOperationException) {
+                null
+            }
+        } ?: throw NoSuchMethodException("ColorOS card configuration catalog")
+        val source = loadCatalog.declaringClass
+        val entrance = type("pantanal.app.bean.Entrance")
+        val directEntrance = if (source.name == "t5.j") {
+            source.declaredFields.single { it.type == entrance && !Modifier.isStatic(it.modifiers) }
+                .apply { isAccessible = true }
+        } else null
+        val lockScreenEntrance = directEntrance?.let { entrance.getField("LOCK_SCREEN").get(null) }
         val catalogEntries = catalogData.getMethod("getCardConfigList")
         val writeCatalogEntries = catalogData.getMethod("setCardConfigList", List::class.java)
         val load = controller.getDeclaredMethod(
@@ -139,9 +156,14 @@ internal class ColorOsWidgets(
 
             hooks += module.hook(loadCatalog).intercept { chain ->
                 val data = chain.proceed()
-                val request = chain.getArg(2) as? Map<*, *>
-                if (data != null && request?.get("displayArea") == "64") {
+                if (data != null) {
                     runCatching {
+                        val isLockScreen = if (directEntrance != null) {
+                            directEntrance.get(chain.getArg(0)) === lockScreenEntrance
+                        } else {
+                            (chain.getArg(2) as? Map<*, *>)?.get("displayArea") == "64"
+                        }
+                        if (!isLockScreen) return@runCatching
                         val entries = catalogEntries.invoke(data) as List<*>
                         val updated = addWidgetDefinitions(entries, WidgetSettings.instances(preferences))
                         if (updated !== entries) writeCatalogEntries.invoke(data, updated)
@@ -153,7 +175,7 @@ internal class ColorOsWidgets(
             }
 
             val modelConstructor = viewModel.getDeclaredConstructor(
-                context, context, context, context, type("kswc.eA"),
+                context, context, context, context, viewModel.getDeclaredField("lifecycleOwner").type,
                 type("${WIDGETS_PACKAGE}.container.KeyguardStyleWidgetsImpl"),
                 type("${WIDGETS_PACKAGE}.container.viewmodel.WidgetEditViewModel"),
                 type("${WIDGETS_PACKAGE}.container.viewmodel.WidgetsContainerViewModel"),
@@ -201,9 +223,7 @@ internal class ColorOsWidgets(
         val fields = listOf("_cardConfigBeforeFilterList", "_cardConfigList").map {
             viewModel.getDeclaredField(it).apply { isAccessible = true }
         }
-        val flowClass = type("kswc.gR")
-        val getValue = flowClass.getMethod("getValue")
-        val compareAndSet = flowClass.getMethod("e", Any::class.java, Any::class.java)
+        val getValue = viewModel.getMethod("getCardConfigList").returnType.getMethod("getValue")
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == null || key == WidgetSettings.CATALOG_INSTANCES) main.post {
                 val instances = WidgetSettings.instances(prefs)
@@ -211,6 +231,8 @@ internal class ColorOsWidgets(
                 for (model in currentModels) runCatching {
                     for (field in fields) {
                         val flow = field.get(model) ?: continue
+                        val compareAndSet = flow.javaClass.getMethod("e", Any::class.java, Any::class.java)
+                        check(compareAndSet.returnType == bool)
                         while (true) {
                             val entries = getValue.invoke(flow) as List<*>
                             if (entries.isEmpty()) break
@@ -279,7 +301,12 @@ internal class ColorOsWidgets(
     ) {
         val intent = WidgetLaunch.intent(hostContext, instance.kind, settings) ?: return
         if (view.id == View.NO_ID) view.id = View.generateViewId()
-        val click = clickStateConstructor.newInstance(view.id, "${instance.type}&$cardId", listOf(intent), false)
+        val clickArgs = arrayOf<Any>(view.id, "${instance.type}&$cardId", listOf(intent))
+        val click = if (clickStateConstructor.parameterCount == 4) {
+            clickStateConstructor.newInstance(*clickArgs, false)
+        } else {
+            clickStateConstructor.newInstance(*clickArgs)
+        }
         sendClickState.invoke(model, click)
     }
 
