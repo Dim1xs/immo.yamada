@@ -8,6 +8,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import io.github.libxposed.api.XposedInterface.HookHandle
 import io.github.libxposed.api.XposedModule
 import java.lang.ref.WeakReference
@@ -59,15 +61,20 @@ internal class ColorOsWidgets(
     private val main = Handler(Looper.getMainLooper())
     private val clickModels = WeakHashMap<Context, WeakReference<Any>>()
     private val models = WeakHashMap<Any, Unit>()
+    private val dialogs = WeakHashMap<Dialog, Unit>()
+    private val cards = WeakHashMap<FrameLayout, Bundle>()
+    private val pendingCards = mutableMapOf<Runnable, Any>()
+    private val cardSettings = mutableMapOf<String, SharedPreferences>()
+    private var backgrounds: ColorOsWidgetBackgrounds? = null
+    private var registryPreferences: SharedPreferences? = null
+    private lateinit var module: XposedModule
+    @Volatile private var closed = false
     private var catalogListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private var refreshOpenCatalog: () -> Unit = {}
 
     fun install(module: XposedModule) {
+        this.module = module
         val preferences by lazy { module.getRemotePreferences(WidgetSettings.PREFERENCES) }
-        val settings = mutableMapOf<String, SharedPreferences>()
-        val backgrounds = runCatching { ColorOsWidgetBackgrounds(pluginContext.classLoader, module, hostContext) }
-            .onFailure { module.log(Log.WARN, TAG, "Could not resolve the ColorOS card material", it) }
-            .getOrNull()
         val context = Context::class.java
         val catalogData = type("pantanal.app.bean.CardConfigsData")
         val loadCatalog = listOf("kswc.Ab", "t5.j").firstNotNullOfOrNull { name ->
@@ -94,7 +101,12 @@ internal class ColorOsWidgets(
         )
         val hooks = mutableListOf<HookHandle>()
         try {
+            val backgrounds = runCatching { ColorOsWidgetBackgrounds(pluginContext.classLoader, module, hostContext) }
+                .onFailure { module.log(Log.WARN, TAG, "Could not resolve the ColorOS card material", it) }
+                .getOrNull()
+            this.backgrounds = backgrounds
             hooks += module.hook(load).intercept { chain ->
+                if (closed) return@intercept chain.proceed()
                 val info = chain.getArg(2)
                 val instance = WidgetInstance.fromType(getType.invoke(info) as Int)
                     ?: return@intercept chain.proceed()
@@ -110,36 +122,33 @@ internal class ColorOsWidgets(
                 val height = chain.getArg(4) as Int
                 val isAod = chain.getArg(5) as Boolean
                 val colorId = chain.getArg(7) as Int
-                val callback = chain.getArg(8)
-                main.post {
+                val callback = requireNotNull(chain.getArg(8))
+                if (!postCard(callback) {
                     runCatching {
-                        val name = WidgetSettings.preferencesName(instance)
-                        val widgetPrefs = settings.getOrPut(name) { module.getRemotePreferences(name) }
-                        val view = WidgetCardView(
-                            userAgent, kind, widgetPrefs,
-                            backgrounds?.let { source ->
-                                { target, mode -> source.create(target, mode, colorId, isAod) }
-                            },
-                            width, height,
-                        )
-                        backgrounds?.track(view, colorId)
-                        if (kind != WidgetKind.TEXT && host == WidgetSettings.SYSTEM_UI &&
-                            cardId > BASE_CARD_ID && url == instance.url) {
-                            view.setOnClickListener {
-                                val model = synchronized(clickModels) { clickModels[userAgent]?.get() }
-                                if (model != null) runCatching {
-                                    launchThroughKeyguard(model, view, cardId, instance, WidgetSettings.read(widgetPrefs, kind))
-                                }.onFailure { module.log(Log.WARN, TAG, "Could not open app from ${kind.key}", it) }
-                            }
+                        val slot = FrameLayout(userAgent).apply {
+                            clipChildren = false
+                            clipToPadding = false
+                            layoutParams = ViewGroup.LayoutParams(
+                                width.takeIf { it > 0 } ?: ViewGroup.LayoutParams.MATCH_PARENT,
+                                height.takeIf { it > 0 } ?: ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
                         }
-                        val widget = widgetConstructor.newInstance(view, null, url, instance.type, cardId, 1)
+                        val details = Bundle().apply {
+                            putInt("type", instance.type)
+                            putInt("cardId", cardId)
+                            putInt("colorId", colorId)
+                            putBoolean("isAod", isAod)
+                            putString("url", url)
+                        }
+                        populate(slot, details)
+                        val widget = widgetConstructor.newInstance(slot, null, url, instance.type, cardId, 1)
                         invoke2.invoke(callback, 200, widget)
                         if (url != instance.url) invoke2.invoke(callback, 201, widget)
                     }.onFailure {
                         module.log(Log.WARN, TAG, "Could not render the ${kind.key} widget in $host", it)
                         runCatching { invoke2.invoke(callback, 202, null) }
                     }
-                }
+                }) return@intercept chain.proceed()
                 null
             }
 
@@ -148,7 +157,7 @@ internal class ColorOsWidgets(
                     hooks += module.hook(backgrounds.colorModeMethod()).intercept { chain ->
                         val result = chain.proceed()
                         val colorId = chain.getArg(6) as Int
-                        main.post { backgrounds.refresh(colorId) }
+                        main.post { if (!closed) backgrounds.refresh(colorId) }
                         result
                     }
                 }.onFailure { module.log(Log.WARN, TAG, "Could not observe ColorOS card material changes", it) }
@@ -197,8 +206,85 @@ internal class ColorOsWidgets(
             observeRegistry(module, preferences)
         } catch (failure: Throwable) {
             hooks.forEach { it.unhook() }
+            close()
             throw failure
         }
+    }
+
+    private fun postCard(callback: Any, render: () -> Unit): Boolean = synchronized(pendingCards) {
+        if (closed) return@synchronized false
+        val task = object : Runnable {
+            override fun run() {
+                synchronized(pendingCards) { pendingCards.remove(this) }
+                render()
+            }
+        }
+        pendingCards[task] = callback
+        main.post(task).also { posted -> if (!posted) pendingCards.remove(task) }
+    }
+
+    private fun populate(slot: FrameLayout, details: Bundle) {
+        val instance = WidgetInstance.fromType(details.getInt("type")) ?: return
+        val kind = instance.kind
+        val cardId = details.getInt("cardId")
+        val colorId = details.getInt("colorId")
+        val isAod = details.getBoolean("isAod")
+        val name = WidgetSettings.preferencesName(instance)
+        val prefs = cardSettings.getOrPut(name) { module.getRemotePreferences(name) }
+        val view = WidgetCardView(slot.context, kind, prefs, backgrounds?.let { material ->
+            { target, mode -> material.create(target, mode, colorId, isAod) }
+        })
+        backgrounds?.track(view, colorId)
+        if (kind != WidgetKind.TEXT && host == WidgetSettings.SYSTEM_UI &&
+            cardId > BASE_CARD_ID && details.getString("url") == instance.url) {
+            view.setOnClickListener {
+                val model = synchronized(clickModels) { clickModels[slot.context]?.get() }
+                if (model != null) runCatching {
+                    launchThroughKeyguard(model, slot, cardId, instance, WidgetSettings.read(prefs, kind))
+                }.onFailure { module.log(Log.WARN, TAG, "Could not open app from ${kind.key}", it) }
+            }
+        }
+        slot.addView(view, FrameLayout.LayoutParams(-1, -1))
+        cards[slot] = details
+    }
+
+    fun snapshot(): Array<Any> = arrayOf(
+        pluginContext, hostContext,
+        cards.map { (slot, details) -> arrayOf(slot, details) },
+        synchronized(clickModels) {
+            clickModels.mapNotNull { (context, reference) -> reference.get()?.let { arrayOf(context, it) } }
+        },
+        synchronized(models) { models.keys.toList() },
+        dialogs.keys.toList(),
+    )
+
+    fun restore(state: Array<*>) {
+        synchronized(models) { (state[4] as List<*>).filterNotNull().forEach { models[it] = Unit } }
+        synchronized(clickModels) {
+            for (entry in state[3] as List<*>) {
+                val pair = entry as Array<*>
+                clickModels[pair[0] as Context] = WeakReference(requireNotNull(pair[1]))
+            }
+        }
+        (state[5] as List<*>).filterIsInstance<Dialog>().forEach { dialogs[it] = Unit }
+        for (entry in state[2] as List<*>) {
+            val pair = entry as Array<*>
+            runCatching { populate(pair[0] as FrameLayout, pair[1] as Bundle) }
+                .onFailure { module.log(Log.WARN, TAG, "Could not restore a Lockery widget", it) }
+        }
+    }
+
+    fun close() {
+        val unfinished = synchronized(pendingCards) {
+            closed = true
+            pendingCards.values.toList().also { pendingCards.clear() }
+        }
+        catalogListener?.let { registryPreferences?.unregisterOnSharedPreferenceChangeListener(it) }
+        main.removeCallbacksAndMessages(null)
+        unfinished.forEach { callback -> runCatching { invoke2.invoke(callback, 202, null) } }
+        cards.keys.toList().forEach { it.removeAllViews() }
+        cards.clear()
+        backgrounds?.close()
     }
 
     // Applied cards also resolve through this registry, even when hidden from Add widget.
@@ -226,6 +312,7 @@ internal class ColorOsWidgets(
         val getValue = viewModel.getMethod("getCardConfigList").returnType.getMethod("getValue")
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == null || key == WidgetSettings.CATALOG_INSTANCES) main.post {
+                if (closed) return@post
                 val instances = WidgetSettings.instances(prefs)
                 val currentModels = synchronized(models) { models.keys.toList() }
                 for (model in currentModels) runCatching {
@@ -245,6 +332,7 @@ internal class ColorOsWidgets(
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
+        registryPreferences = prefs
         catalogListener = listener
     }
 
@@ -257,7 +345,6 @@ internal class ColorOsWidgets(
         val modelField = panel.getDeclaredField("cardCenterViewModel").apply { isAccessible = true }
         val adapterField = panel.getDeclaredField("cardEditDialogAdapter").apply { isAccessible = true }
         val setGroupData = adapterField.type.getMethod("setGroupData", List::class.java)
-        val dialogs = WeakHashMap<Dialog, Unit>()
         refreshOpenCatalog = {
             for (dialog in dialogs.keys.toList()) {
                 runCatching {

@@ -54,8 +54,9 @@ internal class WidgetCardView(
     private var materialLayer: View? = null
     private val retryBackground = Runnable { updateBackground() }
     private var registered = false
+    private val refreshPreferences = Runnable { if (isAttachedToWindow) refresh() }
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        if (isAttachedToWindow) post { if (isAttachedToWindow) refresh() }
+        if (isAttachedToWindow) post(refreshPreferences)
     }
 
     init {
@@ -190,6 +191,7 @@ internal class WidgetCardView(
         photoJob?.cancel()
         photoJob = null
         removeCallbacks(retryBackground)
+        removeCallbacks(refreshPreferences)
         materialLayer?.replaceBackground(null)
         if (registered) {
             preferences?.unregisterOnSharedPreferenceChangeListener(listener)

@@ -20,10 +20,19 @@ final class PanelAnimation {
             float pivot = row.getHeight() == 0 ? .5f : row.getPivotY() / row.getHeight();
             return new RowPose(row.getTransitionAlpha(), row.getScaleY(), row.getTranslationY(), pivot);
         }
+
+        RowPose withCascade(RowPose first, float strength) {
+            if (strength == 1) return this;
+            float opacity = first.alpha() + (alpha - first.alpha()) * strength;
+            float size = first.scale() + (scale - first.scale()) * strength;
+            return new RowPose(Math.max(0, Math.min(1, opacity)), Math.max(.05f, size),
+                    first.offset() + (offset - first.offset()) * strength, pivot);
+        }
     }
 
     final Method rowView, rowCount, animator, elementsChain, isIdle, isAnimating, fractionRunning;
     final Method swipeTargets, swipeAll, swipeLeading, swipeTrailing;
+    final Method shadeSwipeClipping;
     final Constructor<?> swipeGroups;
     final Field personalDelegate, otherDelegate, springSystem, draggingPastEnd;
     static final String SWIPE_OVERFLOW_TAG = "tag_should_handle_ignore_parent_bounds_scroll";
@@ -56,6 +65,13 @@ final class PanelAnimation {
             targets = null;
         }
         swipeTargets = targets;
+        Method clipping;
+        try {
+            clipping = controller.getDeclaredMethod("setClipToPaddingForScroll", boolean.class);
+        } catch (NoSuchMethodException unavailable) {
+            clipping = null;
+        }
+        shadeSwipeClipping = clipping;
         Class<?> triple = targets != null ? targets.getReturnType() : null;
         swipeGroups = triple != null ? triple.getConstructor(Object.class, Object.class, Object.class) : null;
         swipeAll = triple != null ? triple.getMethod("getFirst") : null;
@@ -64,6 +80,14 @@ final class PanelAnimation {
     }
 
     void install(ControlCentreModule module, Function<Object, PanelSession> swipeLookup, List<HookHandle> hooks) {
+        if (shadeSwipeClipping != null) {
+            hooks.add(module.hook(shadeSwipeClipping).intercept(chain -> {
+                Object result = chain.proceed();
+                PanelSession session = swipeLookup.apply(chain.getThisObject());
+                if (session != null) session.setNativeHorizontalSwipe((boolean) chain.getArg(0));
+                return result;
+            }));
+        }
         if (swipeTargets == null) return;
         hooks.add(module.hook(swipeTargets).intercept(chain -> {
             Object result = chain.proceed();

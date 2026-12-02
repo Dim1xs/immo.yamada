@@ -11,27 +11,27 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
-import android.widget.Toast;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     static final class Api {
         private static final String QS = "com.oplus.systemui.plugins.qs.";
         private static final String CUSTOM = QS + "customize.";
-        final Class<?> controller, tileViewModel, addIntent;
+        final Class<?> controller, tileViewModel;
         final Field root, stub, tilePanel, personal, other, indicator, personalComponent, otherComponent;
         final Field mountLeft, mountRight, mountTop;
         final Constructor<?> mountLayout;
         final Field viewModel, editing, adding, disabled, tracking, closing;
-        final Method fullyExpanded;
-        final Method normalState, personalTiles, otherTiles, data, spec, tile, sendIntent, addedTile, catalogSpec;
-        final Object tileMapper;
+        final Method fullyExpanded, fullyCollapsed;
+        final Method normalState, personalTiles, otherTiles, data, spec, tile, sendIntent;
         final Method specialMode, flowValue;
         final Object specialModeProvider;
         final Constructor<?> removeIntent;
@@ -64,6 +64,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             tracking = ControlCentreModule.field(controller, "isTracking");
             closing = ControlCentreModule.field(controller, "isClosing");
             fullyExpanded = controller.getMethod("isFullyExpanded");
+            fullyCollapsed = controller.getMethod("isFullyCollapsed");
             normalState = viewModel.getType().getDeclaredMethod("getNormalState");
             personalTiles = normalState.getReturnType().getDeclaredMethod("getAllPersonalTiles");
             otherTiles = normalState.getReturnType().getDeclaredMethod("getOtherAddedTiles");
@@ -75,11 +76,6 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             tile = tileViewModel.getDeclaredMethod("getQsTile");
             Class<?> target = loader.loadClass(CUSTOM + "viewmodel.IntentTarget");
             Class<?> intent = loader.loadClass(CUSTOM + "viewmodel.TileEditIntent");
-            addIntent = loader.loadClass(intent.getName() + "$AddOneTileIntent");
-            addedTile = addIntent.getMethod("getGridTileInfo");
-            Class<?> mapper = loader.loadClass(CUSTOM + "viewmodel.TileDataViewModelMapper");
-            tileMapper = mapper.getField("Companion").get(null);
-            catalogSpec = tileMapper.getClass().getMethod("getSpecFromGridData", grid);
             removeIntent = loader.loadClass(intent.getName() + "$RemoveOneTileIntent")
                     .getDeclaredConstructor(grid);
             sendIntent = viewModel.getType().getDeclaredMethod("sendIntent", intent, target);
@@ -106,7 +102,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private final FrameLayout root;
     private final ViewGroup tilePanel;
     private final View personal, other, indicator;
-    private final TileGrid.Scroller scroll;
+    private final TileGrid.Pager scroll;
     private final TileGrid grid;
     private final NativeWidgets.SliderPair sliderPair;
     private final GridPreferences preferences;
@@ -115,14 +111,16 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private final Rect box = new Rect();
     private final ViewTreeObserver observer;
     private final SharedPreferences.OnSharedPreferenceChangeListener settingsListener;
+    private final Runnable applySettings = this::loadSetting;
     private final ViewGroup.MarginLayoutParams mountParams;
     private final int swipeOverflowTag;
     private Map<String, Entry> entries = Map.of();
     private Object lastState;
-    private boolean unsupported;
+    private final Set<Class<?>> skippedTileTypes = new HashSet<>();
     private boolean active;
     private boolean closed;
     private boolean enabled;
+    private float openingCascade = 1;
     private boolean animationBound;
     private boolean swipeBound;
     private boolean verticalActive;
@@ -131,6 +129,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private int originalPersonalAccessibility, originalOtherAccessibility;
     private int personalVisibility, otherVisibility, indicatorVisibility;
     private boolean originalClipChildren;
+    private boolean originalClipPadding, nativeHorizontalSwipe;
 
     PanelSession(Api api, Object controller, FrameLayout root, SharedPreferences settings)
             throws ReflectiveOperationException {
@@ -157,7 +156,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 "immo.controlcentre.systemui", Context.MODE_PRIVATE));
         grid = new TileGrid(context, preferences, this::remove, api.resize, api.reflow,
                 api.reflow.animator(personalController));
-        scroll = new TileGrid.Scroller(context);
+        scroll = new TileGrid.Pager(context);
         scroll.setId(View.generateViewId());
         scroll.addView(grid, new FrameLayout.LayoutParams(-1, -2));
         mountParams = (ViewGroup.MarginLayoutParams) api.mountLayout.newInstance(0, 0);
@@ -165,7 +164,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         api.mountRight.setInt(mountParams, 0);
         api.mountTop.setInt(mountParams, 0);
         settingsListener = (preferences, key) -> {
-            if (key == null || PanelSettings.ENABLED.equals(key)) root.post(this::loadSetting);
+            if (key == null || PanelSettings.ENABLED.equals(key) || PanelSettings.CASCADE.equals(key)) {
+                root.post(applySettings);
+            }
         };
         settings.registerOnSharedPreferenceChangeListener(settingsListener);
         observer = root.getViewTreeObserver();
@@ -177,6 +178,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (closed) return;
         try {
             enabled = settings.getBoolean(PanelSettings.ENABLED, false);
+            openingCascade = Math.max(0, Math.min(200, settings.getInt(PanelSettings.CASCADE, 100))) / 100f;
         } catch (RuntimeException error) {
             Log.w(ControlCentreModule.TAG, "Unable to read the grid setting", error);
         }
@@ -200,7 +202,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 readTiles(state);
                 lastState = state;
             }
-            if (unsupported || !grid.hasTiles() || (sliderPair != null && sliderPair.failed())) {
+            if (!grid.hasTiles() || (sliderPair != null && sliderPair.failed())) {
                 deactivate();
                 return true;
             }
@@ -209,7 +211,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             boolean adding = api.adding.getBoolean(controller);
             boolean resting = (boolean) api.fullyExpanded.invoke(controller)
                     && !api.tracking.getBoolean(controller) && !api.closing.getBoolean(controller);
-            boolean horizontalSwipe = swipeOverflowTag != 0 && Boolean.TRUE.equals(other.getTag(swipeOverflowTag));
+            boolean horizontalSwipe = nativeHorizontalSwipe
+                    || swipeOverflowTag != 0 && Boolean.TRUE.equals(other.getTag(swipeOverflowTag));
             scroll.setHorizontalSwipe(horizontalSwipe);
             int panelTop = topWithinRoot(tilePanel);
             int top = Math.min(topWithinRoot(personal), topWithinRoot(other)) - panelTop;
@@ -258,9 +261,25 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         return owner == controller && active && enabled;
     }
 
-    boolean wantsGridScroll(Object owner, MotionEvent event) {
-        return active && (owner == root || owner instanceof ViewGroup parent && isUnder(parent))
-                && scroll.wantsVerticalMove(event);
+    Object controller() { return controller; }
+
+    boolean wantsGridSwipe(Object owner, MotionEvent event) {
+        return (owner == root || owner instanceof ViewGroup parent && isUnder(parent)) && wantsGridSwipe(event);
+    }
+
+    boolean wantsGridSwipe(MotionEvent event) {
+        return active && scroll.wantsPageSwipe(event);
+    }
+
+    void setNativeHorizontalSwipe(boolean activeSwipe) {
+        nativeHorizontalSwipe = activeSwipe;
+        scroll.setHorizontalSwipe(activeSwipe);
+    }
+
+    void resetPageWhenCollapsed() throws ReflectiveOperationException {
+        if (active && !root.isShown() && (boolean) api.fullyCollapsed.invoke(controller)) {
+            scroll.resetPosition();
+        }
     }
 
     private boolean isUnder(ViewGroup ancestor) {
@@ -271,8 +290,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     PanelAnimation.SwipeTargets horizontalTargets() {
-        PanelAnimation.SwipeTargets targets = grid.horizontalTargets(
-                scroll.getScrollY(), scroll.getHeight(), id -> {
+        PanelAnimation.SwipeTargets targets = grid.horizontalTargets(scroll.currentPage(), id -> {
                     Entry entry = entries.get(id);
                     return entry != null && entry.target() == api.targetOther;
                 });
@@ -319,7 +337,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         scroll.setScaleX(personal.getScaleX());
         scroll.setScaleY(personal.getScaleY());
         scroll.setTranslationY(personal.getTranslationY());
-        grid.mirrorVerticalRows(nativeRows);
+        grid.mirrorVerticalRows(nativeRows, api.closing.getBoolean(controller) ? 1 : openingCascade);
+        scroll.onVerticalPoseChanged();
         if (!animationBound && !nativeRows.isEmpty()) {
             animationBound = true;
             Log.i(ControlCentreModule.TAG, "Native vertical row poses bound to grid");
@@ -349,6 +368,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         scroll.setScaleY(1);
         scroll.setTranslationY(0);
         grid.settleVerticalRows();
+        scroll.onVerticalPoseChanged();
     }
 
     private void activate() {
@@ -359,7 +379,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             otherVisibility = other.getVisibility();
             indicatorVisibility = indicator.getVisibility();
             originalClipChildren = tilePanel.getClipChildren();
+            originalClipPadding = tilePanel.getClipToPadding();
             tilePanel.setClipChildren(false);
+            tilePanel.setClipToPadding(false);
             tilePanel.addView(scroll, mountParams);
             active = true;
             personal.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -383,8 +405,10 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (!active) return;
         active = false;
         swipeBound = false;
+        nativeHorizontalSwipe = false;
         tilePanel.removeView(scroll);
         tilePanel.setClipChildren(originalClipChildren);
+        tilePanel.setClipToPadding(originalClipPadding);
         personal.setImportantForAccessibility(originalPersonalAccessibility);
         other.setImportantForAccessibility(originalOtherAccessibility);
         personal.setVisibility(personalVisibility);
@@ -399,71 +423,29 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         closed = true;
         if (observer.isAlive()) observer.removeOnPreDrawListener(this);
         settings.unregisterOnSharedPreferenceChangeListener(settingsListener);
+        root.removeCallbacks(applySettings);
         deactivate();
+        scroll.resetPosition();
         grid.dispose();
     }
 
     private void readTiles(Object state) throws ReflectiveOperationException {
         Map<String, Entry> next = new LinkedHashMap<>();
-        unsupported = !readEntries(state, next);
-        if (!unsupported) {
-            List<TileSource> sources = new ArrayList<>();
-            next.values().forEach(entry -> sources.add(entry.source()));
-            List<TileSource> previous = new ArrayList<>();
-            entries.values().forEach(entry -> previous.add(entry.source()));
-            if (!sources.equals(previous)) grid.submit(sources);
-            entries = next;
-        }
+        readEntries(state, next);
+        List<TileSource> sources = new ArrayList<>();
+        next.values().forEach(entry -> sources.add(entry.source()));
+        List<TileSource> previous = new ArrayList<>();
+        entries.values().forEach(entry -> previous.add(entry.source()));
+        if (!sources.equals(previous)) grid.submit(sources);
+        entries = next;
     }
 
-    private boolean readEntries(Object state, Map<String, Entry> result) throws ReflectiveOperationException {
-        return addTiles(result, (List<?>) api.personalTiles.invoke(state), api.targetPersonal)
-                && addTiles(result, (List<?>) api.otherTiles.invoke(state), api.targetOther);
+    private void readEntries(Object state, Map<String, Entry> result) throws ReflectiveOperationException {
+        addTiles(result, (List<?>) api.personalTiles.invoke(state), api.targetPersonal);
+        addTiles(result, (List<?>) api.otherTiles.invoke(state), api.targetOther);
     }
 
-    boolean blocksAddition(Object owner, Object intent) throws ReflectiveOperationException {
-        if (owner != model || !enabled || closed || unsupported || !api.addIntent.isInstance(intent)
-                || !api.editing.getBoolean(controller)) return false;
-        Map<String, Entry> current = new LinkedHashMap<>();
-        if (!readEntries(api.normalState.invoke(model), current)) return false;
-        if (current.isEmpty()) current.putAll(entries);
-        String id = (String) api.catalogSpec.invoke(api.tileMapper, api.addedTile.invoke(intent));
-        if (id == null || current.containsKey(id)
-                || (SystemControls.SLIDER_SPEC.equals(id)
-                && current.containsKey(id + "/brightness"))) return false;
-        List<TileLayout.Span> sizes = new ArrayList<>();
-        List<TileLayout.Position> positions = new ArrayList<>();
-        for (Entry entry : current.values()) {
-            sizes.add(savedSize(entry.source()));
-            positions.add(preferences.position(entry.source().id()));
-        }
-        List<TileLayout.Span> newSizes = switch (id) {
-            case SystemControls.MEDIA_SPEC -> List.of(preferences.size(id, TileLayout.Span.LARGE));
-            case SystemControls.SLIDER_SPEC -> List.of(sliderSize(id + "/brightness"), sliderSize(id + "/volume"));
-            default -> {
-                TileLayout.Span saved = preferences.size(id, TileLayout.Span.SMALL);
-                yield List.of(saved.rows() == 2 && saved.columns() == 2 ? TileLayout.Span.LARGE
-                        : saved.rows() == 1 && saved.columns() == 2 ? TileLayout.Span.WIDE
-                        : TileLayout.Span.SMALL);
-            }
-        };
-        if (TileLayout.canAdd(TileLayout.restore(sizes, positions), newSizes)) return false;
-        Context context = root.getContext();
-        Toast.makeText(context, NativeTile.localized(context, "No space within 8 rows",
-                "В восьми рядах нет свободного места"), Toast.LENGTH_SHORT).show();
-        return true;
-    }
-
-    private TileLayout.Span sliderSize(String id) {
-        return preferences.size(id, TileLayout.Span.TALL).columns() == 2
-                ? TileLayout.Span.LARGE : TileLayout.Span.TALL;
-    }
-
-    private TileLayout.Span savedSize(TileSource source) {
-        return source.allowedSize(preferences.size(source.id(), source.defaultSize()));
-    }
-
-    private boolean addTiles(Map<String, Entry> result, List<?> values, Object target)
+    private void addTiles(Map<String, Entry> result, List<?> values, Object target)
             throws ReflectiveOperationException {
         Context context = other.getContext();
         for (Object value : values) {
@@ -488,11 +470,10 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                             : new NativeWidgets.Slider(api.widgets, context, model, brightness, sliderPair);
                     result.put(id, new Entry(slider, value, target));
                 }
-            } else {
-                return false;
+            } else if (skippedTileTypes.add(data.getClass())) {
+                Log.i(ControlCentreModule.TAG, "Skipping unsupported tile data: " + data.getClass().getName());
             }
         }
-        return true;
     }
 
     private void remove(String id) {

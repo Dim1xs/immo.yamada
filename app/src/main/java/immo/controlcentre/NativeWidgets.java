@@ -2,11 +2,17 @@ package immo.controlcentre;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.media.session.MediaController;
 import android.util.AttributeSet;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -29,7 +35,8 @@ final class NativeWidgets {
         private final GroupedSliderApi groupedSliders;
         private final Method created, deformation, inner, setListening;
         private final Method bindMedia, createMedia, recycleMedia;
-        private final Method setSliderRadius, sliderIcon;
+        private final Method setSliderRadius, sliderIcon, sliderSeekBar;
+        private final HorizontalSliderMaterial sliderMaterial;
         private final Method normalMediaLayout, mediaArtworkLighting, mediaBackground, mediaLaunchBounds, mediaLaunchGhost;
         private final Method inflateView, finishMediaInflation;
         private final Method mediaAnimationFrame, mediaDebugEnabled, seekTimeSize, setAnimationSeekbar;
@@ -75,6 +82,8 @@ final class NativeWidgets {
             Class<?> slider = loader.loadClass("com.oplus.systemui.qs.base.seek.OplusQsBaseToggleSliderLayout");
             setSliderRadius = slider.getMethod("setCornerRadius", float.class);
             sliderIcon = slider.getMethod("getToggleView");
+            sliderSeekBar = slider.getMethod("getSlider");
+            sliderMaterial = HorizontalSliderMaterial.resolve(loader);
             Class<?> normalMedia = loader.loadClass("com.oplus.systemui.qs.media.OplusQsNormalMediaPanelView");
             normalMediaLayout = normalMedia.getDeclaredMethod("updateCapsuleLayout");
             mediaBackground = normalMedia.getMethod("getTransitionDrawable");
@@ -144,6 +153,7 @@ final class NativeWidgets {
         }
 
         void install(ControlCentreModule module, List<HookHandle> hooks) {
+            installHorizontalSliderHooks(module, hooks);
             hooks.add(module.hook(setSliderRadius).intercept(chain -> {
                 Float widthProgress = sliderWidths.get(chain.getThisObject());
                 if (widthProgress == null || widthProgress == 0) return chain.proceed();
@@ -220,6 +230,40 @@ final class NativeWidgets {
                 hooks.add(module.hook(mediaDebugEnabled).intercept(chain ->
                         Boolean.TRUE.equals(drawingYamadaAnimation.get()) ? false : chain.proceed()));
             }
+        }
+
+        private void installHorizontalSliderHooks(ControlCentreModule module, List<HookHandle> hooks) {
+            ClassLoader loader = setSliderRadius.getDeclaringClass().getClassLoader();
+            try {
+                Class<?> mirror = loader.loadClass(
+                        "com.oplus.systemui.statusbar.policy.OplusQsBrightnessSliderMirrorController");
+                Method show = mirror.getMethod("showMirror", View.class);
+                hooks.add(module.hook(show).intercept(chain ->
+                        horizontalSlider(chain.getArg(0)) ? null : chain.proceed()));
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                Log.w(ControlCentreModule.TAG, "Horizontal brightness mirror adapter unavailable", unavailable);
+            }
+            try {
+                Class<?> manager = loader.loadClass("com.oplus.systemui.qs.slider.OplusQsSliderDetailAnimationManager");
+                Class<?> onReady = loader.loadClass("kotlin.jvm.functions.Function0");
+                Class<?> callback = loader.loadClass(
+                        "com.oplusos.systemui.common.viewdialog.model.ViewDialogAnimationManager$AnimationCallBack");
+                Method show = manager.getDeclaredMethod("showDetailFromView", View.class, int.class, onReady, callback);
+                Method hide = manager.getDeclaredMethod("hideDetailToView", View.class, String.class, int.class);
+                hooks.add(module.hook(show).intercept(chain -> horizontalSlider(chain.getArg(0))
+                        ? chain.proceed(new Object[]{null, chain.getArg(1), chain.getArg(2), chain.getArg(3)})
+                        : chain.proceed()));
+                hooks.add(module.hook(hide).intercept(chain -> horizontalSlider(chain.getArg(0))
+                        ? chain.proceed(new Object[]{null, chain.getArg(1), chain.getArg(2)})
+                        : chain.proceed()));
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                Log.w(ControlCentreModule.TAG, "Horizontal slider detail adapter unavailable", unavailable);
+            }
+        }
+
+        private static boolean horizontalSlider(Object candidate) {
+            return candidate instanceof View slider && slider.getParent() instanceof SliderFrame frame
+                    && frame.horizontal;
         }
 
         private void installIntentBarHooks(ControlCentreModule module, List<HookHandle> hooks) {
@@ -416,25 +460,32 @@ final class NativeWidgets {
         }
         @Override public TileLayout.Span defaultSize() { return TileLayout.Span.TALL; }
         @Override public TileLayout.Span allowedSize(TileLayout.Span proposed) {
-            return new TileLayout.Span(Math.min(2, proposed.columns()), 2);
+            if (proposed.columns() < 2) return TileLayout.Span.TALL;
+            return proposed.rows() == 1 ? TileLayout.Span.WIDE : TileLayout.Span.LARGE;
         }
         @Override public List<TileLayout.Span> resizeSizes() {
-            return List.of(TileLayout.Span.TALL, TileLayout.Span.LARGE);
+            return List.of(TileLayout.Span.TALL, TileLayout.Span.LARGE, TileLayout.Span.WIDE);
         }
         @Override public boolean removable() { return false; }
         @Override public boolean nativeTouch(TileLayout.Span span) { return true; }
         @Override public boolean reuseViewOnResize() { return true; }
 
         @Override public View resizeContent(View view) {
-            try {
-                return (View) api.sliderIcon.invoke(view);
-            } catch (ReflectiveOperationException | IllegalArgumentException error) {
-                return null;
-            }
+            return ((SliderFrame) view).icon;
+        }
+
+        private View wrap(View view, TileLayout.Span span) throws ReflectiveOperationException {
+            return new SliderFrame(view, (View) api.sliderIcon.invoke(view),
+                    (ProgressBar) api.sliderSeekBar.invoke(view), api.sliderMaterial, span);
         }
 
         @Override public void updateShape(View view, float widthProgress) {
-            api.sliderWidths.put(view, widthProgress);
+            SliderFrame frame = (SliderFrame) view;
+            api.sliderWidths.put(frame.slider, frame.horizontal ? 0f : widthProgress);
+        }
+
+        @Override public void resizeView(View view, TileLayout.Span span) {
+            ((SliderFrame) view).setHorizontal(span.equals(TileLayout.Span.WIDE));
         }
 
         @Override public View createView(TileLayout.Span span) {
@@ -444,7 +495,7 @@ final class NativeWidgets {
                     View view = pair.acquire(brightness);
                     acquiredFromPair = true;
                     updateListening();
-                    return view;
+                    return wrap(view, span);
                 }
                 Constructor<?> constructor = brightness ? api.brightness : api.volume;
                 holder = constructor.newInstance(context, new FrameLayout(context), model);
@@ -454,7 +505,7 @@ final class NativeWidgets {
                 if (view == null) return null;
                 if (view.getParent() instanceof ViewGroup parent) parent.removeView(view);
                 updateListening();
-                return view;
+                return wrap(view, span);
             } catch (ReflectiveOperationException | RuntimeException error) {
                 if (pair != null) pair.failed = true;
                 Log.w(ControlCentreModule.TAG, "Unable to initialize the native slider", error);
@@ -478,12 +529,15 @@ final class NativeWidgets {
 
         @Override public void releaseView(View view) {
             stop();
+            SliderFrame frame = (SliderFrame) view;
+            frame.setHorizontal(false);
+            frame.removeView(frame.slider);
+            api.sliderWidths.remove(frame.slider);
             holder = null;
             if (acquiredFromPair) {
                 pair.release();
                 acquiredFromPair = false;
             }
-            api.sliderWidths.remove(view);
         }
 
         private void updateListening() {
@@ -493,6 +547,199 @@ final class NativeWidgets {
             } catch (ReflectiveOperationException error) {
                 Log.w(ControlCentreModule.TAG, "Unable to change native slider listening", error);
             }
+        }
+    }
+
+    private record HorizontalSliderMaterial(Object manager, Method background, Method fill, Method stroke) {
+        static HorizontalSliderMaterial resolve(ClassLoader loader) {
+            try {
+                Class<?> type = loader.loadClass("com.oplus.systemui.qs.base.util.QsSeekBarBlurManager");
+                Class<?> layout = loader.loadClass("com.oplus.systemui.qs.base.seek.OplusQsBaseToggleSliderLayout");
+                Class<?>[] shape = {View.class, Rect.class, float.class, float.class,
+                        boolean.class, boolean.class, float.class};
+                Object manager = type.getField("INSTANCE").get(null);
+                Method stroke = layout.getMethod("isSupportStroke");
+                try {
+                    return new HorizontalSliderMaterial(manager, type.getMethod("getSeekBarBackground", shape),
+                            type.getMethod("getSeekBarActiveDrawable", shape), stroke);
+                } catch (NoSuchMethodException legacy) {
+                    return new HorizontalSliderMaterial(manager,
+                            type.getMethod("getSeekBarBackground", View.class, Rect.class,
+                                    float.class, float.class, boolean.class),
+                            type.getMethod("getSeekBarActiveDrawable", View.class), stroke);
+                }
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                Log.w(ControlCentreModule.TAG, "Horizontal slider material unavailable", unavailable);
+                return null;
+            }
+        }
+
+        Drawable create(Method method, SliderFrame host, Rect bounds, float radius)
+                throws ReflectiveOperationException {
+            if (method.getParameterCount() == 1) return (Drawable) method.invoke(manager, host);
+            Object withStroke = stroke.invoke(host.slider);
+            if (method.getParameterCount() == 5) {
+                return (Drawable) method.invoke(manager, host, bounds, radius, 0f, withStroke);
+            }
+            return (Drawable) method.invoke(manager, host, bounds, radius, 0f,
+                    withStroke, false, 1f);
+        }
+    }
+
+    private static final class SliderFrame extends ViewGroup {
+        private final View slider, icon;
+        private final ProgressBar progress;
+        private final HorizontalSliderMaterial material;
+        private final Matrix touchTransform = new Matrix();
+        private final Rect trackBounds = new Rect();
+        private final Path trackShape = new Path();
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private Drawable track, fill;
+        private boolean materialFailed;
+        private boolean horizontal;
+
+        SliderFrame(View slider, View icon, ProgressBar progress, HorizontalSliderMaterial material,
+                TileLayout.Span span) {
+            super(slider.getContext());
+            this.slider = slider;
+            this.icon = icon;
+            this.progress = progress;
+            this.material = material;
+            setClipChildren(false);
+            setClipToPadding(false);
+            addView(slider, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+            setHorizontal(span.equals(TileLayout.Span.WIDE));
+        }
+
+        void setHorizontal(boolean horizontal) {
+            if (this.horizontal == horizontal) return;
+            this.horizontal = horizontal;
+            if (!horizontal) releaseMaterial();
+            requestLayout();
+            invalidate();
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            setMeasuredDimension(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec));
+            slider.measure(horizontal ? heightSpec : widthSpec, horizontal ? widthSpec : heightSpec);
+        }
+
+        @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            int width = slider.getMeasuredWidth(), height = slider.getMeasuredHeight();
+            int x = (getWidth() - width) / 2, y = (getHeight() - height) / 2;
+            slider.layout(x, y, x + width, y + height);
+            if (horizontal) {
+                // Translate the input axis only. Native drawing and blur stay in screen coordinates.
+                touchTransform.setRotate(-90);
+                touchTransform.postTranslate(0, getWidth());
+                trackBounds.set(0, 0, getWidth(), getHeight());
+                trackShape.reset();
+                float radius = getHeight() / 2f;
+                trackShape.addRoundRect(0, 0, getWidth(), getHeight(), radius, radius, Path.Direction.CW);
+            }
+            if (changed) releaseMaterial();
+        }
+
+        @Override protected void dispatchDraw(Canvas canvas) {
+            if (!horizontal) {
+                super.dispatchDraw(canvas);
+                return;
+            }
+            if (trackBounds.isEmpty()) return;
+            ensureMaterial();
+            float fraction = progress == null ? 0 : (progress.getProgress() - progress.getMin())
+                    / (float) Math.max(1, progress.getMax() - progress.getMin());
+            float filled = getWidth() * Math.max(0, Math.min(1, fraction));
+            float radius = getHeight() / 2f;
+            if (track != null) {
+                track.draw(canvas);
+            } else {
+                paint.setColor(0x663b414a);
+                canvas.drawRoundRect(0, 0, getWidth(), getHeight(), radius, radius, paint);
+            }
+            if (filled > 0) {
+                int save = canvas.save();
+                canvas.clipRect(0, 0, filled, getHeight());
+                canvas.clipPath(trackShape);
+                if (fill != null) {
+                    fill.draw(canvas);
+                } else {
+                    paint.setColor(0xfff4f6fb);
+                    canvas.drawRect(0, 0, filled, getHeight(), paint);
+                }
+                canvas.restoreToCount(save);
+            }
+            if (icon != null && icon.getWidth() > 0 && icon.getHeight() > 0) {
+                int save = canvas.save();
+                float left = radius - icon.getWidth() / 2f;
+                float top = radius - icon.getHeight() / 2f;
+                canvas.translate(left, top);
+                icon.draw(canvas);
+                canvas.restoreToCount(save);
+            }
+        }
+
+        private void ensureMaterial() {
+            if (material == null || materialFailed || track != null || !isAttachedToWindow()) return;
+            try {
+                track = material.create(material.background(), this, trackBounds, getHeight() / 2f);
+                fill = material.create(material.fill(), this, trackBounds, getHeight() / 2f);
+                for (Drawable layer : new Drawable[]{track, fill}) {
+                    if (layer == null) continue;
+                    layer.setCallback(this);
+                    layer.setBounds(trackBounds);
+                }
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                materialFailed = true;
+                releaseMaterial();
+                Log.w(ControlCentreModule.TAG, "Unable to draw horizontal slider material", unavailable);
+            }
+        }
+
+        private void releaseMaterial() {
+            for (Drawable layer : new Drawable[]{track, fill}) {
+                if (layer == null) continue;
+                layer.setVisible(false, false);
+                unscheduleDrawable(layer);
+                layer.setCallback(null);
+            }
+            track = fill = null;
+        }
+
+        @Override protected boolean verifyDrawable(Drawable drawable) {
+            return drawable == track || drawable == fill || super.verifyDrawable(drawable);
+        }
+
+        @Override public void onDescendantInvalidated(View child, View target) {
+            super.onDescendantInvalidated(child, target);
+            if (horizontal) invalidate();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            releaseMaterial();
+            super.onDetachedFromWindow();
+        }
+
+        @Override public boolean dispatchTouchEvent(MotionEvent event) {
+            if (!horizontal) return super.dispatchTouchEvent(event);
+            MotionEvent nativeEvent = MotionEvent.obtain(event);
+            boolean handled;
+            try {
+                nativeEvent.transform(touchTransform);
+                handled = slider.dispatchTouchEvent(nativeEvent);
+            } finally {
+                nativeEvent.recycle();
+            }
+            int action = event.getActionMasked();
+            if (getParent() != null) {
+                if (handled && action == MotionEvent.ACTION_DOWN) {
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                }
+            }
+            invalidate();
+            return handled;
         }
     }
 

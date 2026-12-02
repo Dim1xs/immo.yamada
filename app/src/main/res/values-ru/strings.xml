@@ -30,6 +30,10 @@
     <string name="grid_edit_title">Изменить раскладку</string>
     <string name="grid_edit_help">Нажмите на карандаш в шторке и перетащите нужную плитку.</string>
     <string name="grid_resize_title">Изменить размер плитки</string>
+    <string name="grid_opening_cascade">Наклон при открытии</string>
+    <string name="grid_opening_cascade_value">%1$d%% · 100%% — системный наклон</string>
+    <string name="grid_pages_title">Страницы плиток</string>
+    <string name="grid_pages_help">Смахните влево, чтобы открыть следующую страницу. Чтобы перенести плитку, удержите её и подведите к краю.</string>
     <string name="grid_resize_help">Потяните за ручку в правом нижнем углу плитки.</string>
     <string name="grid_legacy_help">Если переходите с Control Centre Grid, отключите старый модуль в LSPosed, перезапустите System UI и включите изменяемые плитки здесь.</string>
     <string name="lsposed_help">В LSPosed включите Yamada для System UI и «Обои и стиль», затем перезапустите эти процессы или телефон.</string>

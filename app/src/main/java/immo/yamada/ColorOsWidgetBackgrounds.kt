@@ -18,7 +18,7 @@ import java.util.WeakHashMap
 internal class ColorOsWidgetBackgrounds(
     private val pluginLoader: ClassLoader,
     private val module: XposedModule,
-    hostContext: Context,
+    private val hostContext: Context,
 ) {
     private val cardClient = Class.forName("com.nearme.instant.xcard.CardClient", false, pluginLoader)
     private val getClient = cardClient.getMethod("getInstance")
@@ -34,6 +34,11 @@ internal class ColorOsWidgetBackgrounds(
         } else null
     }
     private val main = Handler(Looper.getMainLooper())
+    private val strokeObserver = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) {
+            if (observingStroke) main.postDelayed({ refresh() }, 850)
+        }
+    }
     private var observingStroke = false
     private var loggedSetupError = false
     private var loggedWindowBlur = false
@@ -43,15 +48,19 @@ internal class ColorOsWidgetBackgrounds(
         views[view] = colorId
         if (observingStroke) return
         observingStroke = runCatching {
-            view.context.contentResolver.registerContentObserver(
-                Settings.System.getUriFor("system_material_stroke_enable"), false,
-                object : ContentObserver(main) {
-                    override fun onChange(selfChange: Boolean) {
-                        main.postDelayed({ refresh() }, 850)
-                    }
-                },
+            hostContext.contentResolver.registerContentObserver(
+                Settings.System.getUriFor("system_material_stroke_enable"), false, strokeObserver,
             )
         }.isSuccess
+    }
+
+    fun close() {
+        if (observingStroke) {
+            observingStroke = false
+            hostContext.contentResolver.unregisterContentObserver(strokeObserver)
+        }
+        main.removeCallbacksAndMessages(null)
+        views.clear()
     }
 
     fun refresh(colorId: Int? = null) {

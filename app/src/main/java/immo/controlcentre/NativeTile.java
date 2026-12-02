@@ -5,6 +5,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.DrawableWrapper;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.VibratorManager;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.View;
@@ -18,11 +19,14 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 final class NativeTile implements TileSource {
+    private static final String RINGER_MODE = "ringermode";
+
     static final class Api {
         final Class<?> callback, toggleState;
         final Method addCallback, removeCallback, getState, getLabel, listening;
         final Method click, longClick, secondaryClick, fromView, iconDrawable;
         final Constructor<?> iconView, compactView, wideView, largeView;
+        private final RingerViews ringer;
         final Method spanSize, init, setStateImmediately, onStateChanged, onRecycle;
         final Method tileIcon, iconImage, transitionDrawable, pathProvider, setPathProvider, invalidatePath;
         final Method mediaValue, mediaRadius, buildMaterial, backgroundView, backgroundLayer, themeLayer;
@@ -83,6 +87,18 @@ final class NativeTile implements TileSource {
             Class<?> large = loader.loadClass(base.getName() + "TwoXTwo");
             largeView = large.getConstructor(Context.class, iconType, labelType);
             largeLabels = ControlCentreModule.field(large, "labelContainer");
+            RingerViews threeStage = null;
+            try {
+                Class<?> modeIcon = loader.loadClass(ui + "OplusQSThreeStageIconView");
+                Class<?> modeView = loader.loadClass(ui + "OplusQSResizeableThreeStageView");
+                Class<?> modeLayout = loader.loadClass(ui + "OplusQSThreeStageLayout");
+                threeStage = new RingerViews(modeIcon.getConstructor(Context.class),
+                        modeView.getConstructor(Context.class, iconType, labelType),
+                        modeIcon.getMethod("getIconView"), modeLayout.getMethod("setTranslationXAndScale"));
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                Log.d(ControlCentreModule.TAG, "Native three-stage ringer view is unavailable", unavailable);
+            }
+            ringer = threeStage;
             transitionDrawable = base.getMethod("getTransitionDrawable");
             Class<?> outline = loader.loadClass("com.oplusos.systemui.common.outline.CornerOutlineProvider");
             Class<?> background = transitionDrawable.getReturnType();
@@ -137,7 +153,10 @@ final class NativeTile implements TileSource {
 
         View resizeContent(View view) {
             try {
-                return (View) iconImage.invoke(tileIcon.invoke(view));
+                Object icon = tileIcon.invoke(view);
+                Method image = ringer != null && ringer.tile().getDeclaringClass().isInstance(view)
+                        ? ringer.image() : iconImage;
+                return (View) image.invoke(icon);
             } catch (ReflectiveOperationException | IllegalArgumentException error) {
                 Log.w(ControlCentreModule.TAG, "Unable to find the native tile icon", error);
                 return null;
@@ -145,10 +164,29 @@ final class NativeTile implements TileSource {
         }
     }
 
+    private record RingerViews(Constructor<?> icon, Constructor<?> tile, Method image, Method positionIndicator) {
+        View create(Context context) throws ReflectiveOperationException {
+            Object iconView = icon.newInstance(context);
+            View view = (View) tile.newInstance(context, iconView, null);
+            View segments = (View) image.invoke(iconView);
+            // ColorOS normally lays out this selector once at its final width.
+            segments.addOnLayoutChangeListener((child, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+                if (r - l == oldR - oldL) return;
+                try {
+                    positionIndicator.invoke(child);
+                } catch (ReflectiveOperationException error) {
+                    Log.w(ControlCentreModule.TAG, "Unable to position the ringer selector", error);
+                }
+            });
+            return view;
+        }
+    }
+
     private final Api api;
     private final String id;
     private final Context context;
     private final Object tile;
+    private final boolean threeStageRinger;
     private final Handler main = new Handler(Looper.getMainLooper());
     private Consumer<State> observer;
     private Object callback;
@@ -161,6 +199,9 @@ final class NativeTile implements TileSource {
         this.id = id;
         this.context = context;
         this.tile = tile;
+        VibratorManager vibration = RINGER_MODE.equals(id) && api.ringer != null
+                ? context.getSystemService(VibratorManager.class) : null;
+        threeStageRinger = vibration != null && vibration.getDefaultVibrator().hasVibrator();
     }
 
     boolean wraps(Object candidate) { return tile == candidate; }
@@ -171,6 +212,12 @@ final class NativeTile implements TileSource {
     }
     @Override public boolean nativeTouch(TileLayout.Span span) { return true; }
     @Override public View resizeContent(View view) { return api.resizeContent(view); }
+
+    boolean isThreeStageRinger() { return threeStageRinger; }
+
+    boolean isThreeStageView(View view) {
+        return threeStageRinger && api.ringer.tile().getDeclaringClass().isInstance(view);
+    }
 
     View resizeBadge(View renderer) {
         try {
@@ -214,7 +261,12 @@ final class NativeTile implements TileSource {
 
     @Override public View createView(TileLayout.Span span) {
         try {
-            View view = api.createTemplate(context, span);
+            View view;
+            if (threeStageRinger && span.equals(TileLayout.Span.WIDE)) {
+                view = api.ringer.create(context);
+            } else {
+                view = api.createTemplate(context, span);
+            }
             api.init.invoke(view, tile);
             Object state = api.getState.invoke(tile);
             if (state != null) api.setStateImmediately.invoke(view, state);

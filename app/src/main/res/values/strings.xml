@@ -32,6 +32,10 @@
     <string name="grid_edit_title">Edit the layout</string>
     <string name="grid_edit_help">Tap the pencil in the control centre and drag a tile to move it.</string>
     <string name="grid_resize_title">Resize a tile</string>
+    <string name="grid_opening_cascade">Opening cascade</string>
+    <string name="grid_opening_cascade_value">%1$d%% · 100%% uses the system cascade</string>
+    <string name="grid_pages_title">Tile pages</string>
+    <string name="grid_pages_help">Swipe left to open the next page. To move a tile across pages, hold it and drag it to the edge.</string>
     <string name="grid_resize_help">Drag the handle in its lower-right corner.</string>
     <string name="grid_legacy_help">Switching from Control Centre Grid? Disable the old module in LSPosed, restart System UI, then turn on resizable tiles here.</string>
     <string name="lsposed_help">Enable Yamada for System UI and Wallpapers &amp; style in LSPosed, then restart those processes or reboot.</string>

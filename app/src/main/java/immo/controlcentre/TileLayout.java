@@ -7,7 +7,7 @@ import java.util.Set;
 
 final class TileLayout {
     static final int COLUMNS = 4;
-    static final int MAX_ROWS = 8;
+    static final int ROWS_PER_PAGE = 8;
     static final int MAX_SAVED_ROWS = 512;
     static final List<Span> SIZES = List.of(Span.SMALL, Span.WIDE, Span.TALL, Span.LARGE,
             Span.FULL_WIDE, Span.FULL_LARGE);
@@ -32,6 +32,8 @@ final class TileLayout {
     record Cell(Position position, Span span) {
         int column() { return position.column(); }
         int row() { return position.row(); }
+        int page() { return row() / ROWS_PER_PAGE; }
+        int pageRow() { return row() % ROWS_PER_PAGE; }
         Cell resize(Span size) { return new Cell(position, size); }
     }
 
@@ -40,29 +42,17 @@ final class TileLayout {
         for (int i = 0; i < spans.size(); i++) {
             Position position = saved.get(i);
             Cell cell = position == null ? null : new Cell(position, spans.get(i));
-            placements.add(cell != null && cell.row() + cell.span().rows() <= MAX_ROWS
-                    && isFree(cell, placements, null) ? cell : null);
+            placements.add(cell != null && isFree(cell, placements, null) ? cell : null);
         }
         // Reserve saved positions first so a newly added tile cannot displace them.
         for (int i = 0; i < spans.size(); i++) {
             if (placements.get(i) == null) {
-                Cell next = firstFree(spans.get(i), placements, 0, MAX_ROWS);
-                if (next == null) next = firstFree(spans.get(i), placements, 0, MAX_SAVED_ROWS);
+                Cell next = firstFree(spans.get(i), placements, 0, MAX_SAVED_ROWS);
                 if (next == null) throw new IllegalStateException("Quick settings grid is full");
                 placements.set(i, next);
             }
         }
         return placements;
-    }
-
-    static boolean canAdd(List<Cell> occupied, List<Span> sizes) {
-        List<Cell> reserved = new ArrayList<>(occupied);
-        for (Span size : sizes) {
-            Cell next = firstFree(size, reserved, 0, MAX_ROWS);
-            if (next == null) return false;
-            reserved.add(next);
-        }
-        return true;
     }
 
     private static Cell firstFree(Span span, List<Cell> occupied, int start, int rowLimit) {
@@ -87,6 +77,7 @@ final class TileLayout {
     static boolean isWithinGrid(Cell cell) {
         return cell.column() >= 0 && cell.row() >= 0
                 && cell.column() <= COLUMNS - cell.span().columns()
+                && cell.pageRow() + cell.span().rows() <= ROWS_PER_PAGE
                 && cell.row() <= MAX_SAVED_ROWS - cell.span().rows();
     }
 
@@ -146,7 +137,7 @@ final class TileLayout {
             int start = rank(resized) + 1;
             for (int index : automatic) {
                 Cell destination = firstFree(occupied.get(index).span(), compacted, start,
-                        Math.max(MAX_ROWS, bottomRow(occupied)));
+                        bottomRow(occupied));
                 if (destination == null) return placements;
                 compacted.set(index, destination);
                 start = rank(destination) + 1;
@@ -159,17 +150,19 @@ final class TileLayout {
     private static List<Cell> resizeFullWidth(List<Cell> occupied, Cell original, Cell resized) {
         int oldBottom = original.row() + original.span().rows();
         int offset = resized.span().rows() - original.span().rows();
-        int rowLimit = Math.max(MAX_ROWS, bottomRow(occupied));
-        if (!isWithinGrid(resized) || resized.row() + resized.span().rows() > rowLimit) return null;
+        int pageEnd = (original.page() + 1) * ROWS_PER_PAGE;
+        int rowLimit = Math.min(pageEnd, bottomRow(occupied));
+        if (!isWithinGrid(resized)) return null;
         int stopRow = rowLimit;
         if (offset > 0) {
             boolean[] usedRows = new boolean[rowLimit];
             for (Cell cell : occupied) {
+                if (cell.page() != original.page()) continue;
                 for (int row = cell.row(); row < cell.row() + cell.span().rows(); row++) usedRows[row] = true;
             }
             stopRow = oldBottom;
             while (stopRow < rowLimit && usedRows[stopRow]) stopRow++;
-            if (stopRow == rowLimit) return displace(occupied, original, resized, 0, 1);
+            if (stopRow == pageEnd) return displace(occupied, original, resized, 0, 1);
         }
         List<Cell> placements = new ArrayList<>(occupied.size());
         for (Cell cell : occupied) {
@@ -193,8 +186,7 @@ final class TileLayout {
     private static List<Cell> displace(List<Cell> occupied, Cell original, Cell target,
                                        int preferX, int preferY) {
         if (!isWithinGrid(target) || !occupied.contains(original)) return null;
-        int rowLimit = Math.max(MAX_ROWS, bottomRow(occupied));
-        if (target.row() + target.span().rows() > rowLimit) return null;
+        int rowLimit = Math.max(bottomRow(occupied), target.row() + target.span().rows());
         List<Cell> placements = new ArrayList<>(occupied);
         List<Integer> displaced = new ArrayList<>();
         for (int i = 0; i < placements.size(); i++) {
@@ -209,6 +201,10 @@ final class TileLayout {
         displaced.sort(Comparator.comparingInt(i -> rank(occupied.get(i))));
         for (int index : displaced) {
             Cell destination = nearestFree(occupied.get(index), placements, preferX, preferY, rowLimit);
+            if (destination == null) {
+                destination = firstFree(occupied.get(index).span(), placements, rowLimit * COLUMNS, MAX_SAVED_ROWS);
+                if (destination != null) rowLimit = destination.row() + destination.span().rows();
+            }
             if (destination == null) return null;
             placements.set(index, destination);
         }

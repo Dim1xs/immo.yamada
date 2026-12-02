@@ -4,6 +4,8 @@
 
 LSPosed module for the ColorOS Control Centre and lock screen.
 
+[Download APK](https://github.com/immorgue/immo.yamada/releases/latest)
+
 ## Features
 
 - Move and resize Control Centre tiles using the pencil menu.

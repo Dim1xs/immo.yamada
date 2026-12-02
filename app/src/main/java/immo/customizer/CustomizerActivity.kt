@@ -12,6 +12,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,6 +35,7 @@ import immo.yamada.WidgetActivity
 import immo.yamada.WidgetSettings
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
+import io.github.suqi8.coui.kmp.basic.Slider
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.theme.COUITheme
@@ -41,6 +44,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 open class CustomizerActivity : ComponentActivity() {
     private enum class Page { HOME, GRID, SETTINGS }
@@ -224,6 +228,7 @@ open class CustomizerActivity : ComponentActivity() {
             return
         }
         var includeLogs by rememberSaveable { mutableStateOf(true) }
+        var cascade by rememberSaveable { mutableIntStateOf(PanelSettings.configuredCascade(this)) }
         val title = stringResource(when (page) {
             Page.HOME -> R.string.customizer_home
             Page.GRID -> R.string.control_centre
@@ -241,10 +246,28 @@ open class CustomizerActivity : ComponentActivity() {
                             else toast(R.string.customizer_save_error)
                         }
                     }
+                    SettingsGroup(colors) {
+                        SettingsRow(colors, stringResource(R.string.grid_opening_cascade),
+                            stringResource(R.string.grid_opening_cascade_value, cascade))
+                        Slider(
+                            value = cascade.toFloat(),
+                            onValueChange = { cascade = it.roundToInt() },
+                            onValueChangeFinished = {
+                                if (!PanelSettings.setCascade(this@CustomizerActivity, cascade)) {
+                                    cascade = PanelSettings.configuredCascade(this@CustomizerActivity)
+                                    toast(R.string.customizer_save_error)
+                                }
+                            },
+                            valueRange = 0f..200f,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+                        )
+                    }
                     SettingsGroup(colors, stringResource(R.string.customizer_usage)) {
                         SettingsRow(colors, stringResource(R.string.grid_edit_title), stringResource(R.string.grid_edit_help))
                         SettingsDivider(colors)
                         SettingsRow(colors, stringResource(R.string.grid_resize_title), stringResource(R.string.grid_resize_help))
+                        SettingsDivider(colors)
+                        SettingsRow(colors, stringResource(R.string.grid_pages_title), stringResource(R.string.grid_pages_help))
                     }
                     if (!connected) SettingsNote(colors, stringResource(R.string.lsposed_help))
                     if (standaloneGrid && !gridEnabled) SettingsNote(colors, stringResource(R.string.grid_legacy_help))
