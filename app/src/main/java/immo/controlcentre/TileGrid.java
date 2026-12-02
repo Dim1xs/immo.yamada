@@ -32,10 +32,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 final class TileGrid extends ViewGroup {
-    private static final int COLUMNS = TileLayout.COLUMNS;
+    private TileLayout layout = new TileLayout(TileLayout.COLUMNS, TileLayout.ROWS_PER_PAGE);
     private static final Typeface LABEL_FONT = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private static final int RESIZE_ACTION = View.generateViewId();
     private static final int REMOVE_ACTION = View.generateViewId();
@@ -44,8 +45,11 @@ final class TileGrid extends ViewGroup {
     private static final float HOVER_RADIUS = .34f;
     private static final float PREVIEW_RELEASE_RADIUS = .49f;
     private final Map<String, TileView> tiles = new LinkedHashMap<>();
-    private final GridPreferences preferences;
+    private GridPreferences preferences;
     private final Consumer<String> remove;
+    private final BooleanSupplier isDeviceLocked;
+    private final Runnable requestUnlock;
+    private boolean locked;
     private final ResizeSpring.Api springApi;
     private final NativeReflow reflow;
     private final Object itemAnimator;
@@ -96,10 +100,13 @@ final class TileGrid extends ViewGroup {
                                    List<TileLayout.Cell> before, List<TileLayout.Cell> after) {}
 
     TileGrid(Context context, GridPreferences preferences, Consumer<String> remove,
-             ResizeSpring.Api springApi, NativeReflow reflow, Object itemAnimator) {
+             ResizeSpring.Api springApi, NativeReflow reflow, Object itemAnimator,
+             BooleanSupplier isDeviceLocked, Runnable requestUnlock) {
         super(context);
         this.preferences = preferences;
         this.remove = remove;
+        this.isDeviceLocked = isDeviceLocked;
+        this.requestUnlock = requestUnlock;
         this.springApi = springApi;
         this.reflow = reflow;
         this.itemAnimator = itemAnimator;
@@ -159,10 +166,35 @@ final class TileGrid extends ViewGroup {
             sizes.add(view.cell == null ? view.initialSize : view.cell.span());
             positions.add(view.cell == null ? preferences.position(view.source.id()) : view.cell.position());
         }
-        List<TileLayout.Cell> restored = TileLayout.restore(sizes, positions);
+        List<TileLayout.Cell> restored = layout.restore(sizes, positions);
         for (int i = 0; i < views.size(); i++) views.get(i).cell = restored.get(i);
         if (views.isEmpty()) occupied.clear();
         else saveLayout();
+        requestLayout();
+    }
+
+    void setProfile(TileLayout layout, GridPreferences preferences) {
+        cancelGesture();
+        lastFullWidthResize = null;
+        this.layout = layout;
+        this.preferences = preferences;
+        List<TileLayout.Span> sizes = new ArrayList<>(views.size());
+        List<TileLayout.Position> positions = new ArrayList<>(views.size());
+        for (TileView view : views) {
+            sizes.add(view.source.allowedSize(preferences.size(view.source.id(), view.initialSize)));
+            positions.add(preferences.position(view.source.id()));
+            view.manuallyPlaced = preferences.manuallyPlaced(view.source.id());
+        }
+        List<TileLayout.Cell> restored = layout.restore(sizes, positions);
+        occupied.clear();
+        manuallyPlaced.clear();
+        for (int i = 0; i < views.size(); i++) {
+            TileView view = views.get(i);
+            view.cancelMotion();
+            view.cell = restored.get(i);
+            occupied.add(view.cell);
+            if (view.manuallyPlaced) manuallyPlaced.add(view.cell);
+        }
         requestLayout();
     }
 
@@ -192,6 +224,14 @@ final class TileGrid extends ViewGroup {
         invalidate();
     }
 
+    void setLocked(boolean locked) {
+        if (this.locked == locked) return;
+        this.locked = locked;
+        cancelPendingInputEvents();
+        if (locked) cancelGesture();
+        for (TileView view : views) view.updateAccessibility();
+    }
+
     boolean hasTiles() {
         return !views.isEmpty();
     }
@@ -215,11 +255,11 @@ final class TileGrid extends ViewGroup {
         // Cover the full distance a trailing row can move into either outside gutter.
         int pageGap = (int) Math.ceil(Pager.maximumPageLag(width)) + Math.max(0, panelWidth - width) + dp(4);
         pageStep = Math.max(1, width + pageGap);
-        int across = (width - getPaddingLeft() - getPaddingRight() - gap * (COLUMNS - 1)) / COLUMNS;
+        int across = (width - getPaddingLeft() - getPaddingRight() - gap * (layout.columns - 1)) / layout.columns;
         int down = (height - getPaddingTop() - getPaddingBottom() - Pager.indicatorSpace(this)
-                - gap * (TileLayout.ROWS_PER_PAGE - 1)) / TileLayout.ROWS_PER_PAGE;
+                - gap * (layout.rowsPerPage - 1)) / layout.rowsPerPage;
         unit = Math.max(1, Math.min(across, down));
-        gridLeft = (width - spanPixels(COLUMNS)) / 2;
+        gridLeft = (width - spanPixels(layout.columns)) / 2;
         int rows = 0;
         Arrays.fill(joinedRows, false);
         for (int i = 0; i < views.size(); i++) {
@@ -241,7 +281,7 @@ final class TileGrid extends ViewGroup {
         contentRows = rows;
         int savedRows = Math.max(rows, TileLayout.bottomRow(occupied));
         int visibleRows = editing ? Math.min(TileLayout.MAX_SAVED_ROWS, savedRows + 1) : savedRows;
-        pageCount = Math.max(1, (visibleRows + TileLayout.ROWS_PER_PAGE - 1) / TileLayout.ROWS_PER_PAGE);
+        pageCount = Math.max(1, (visibleRows + layout.rowsPerPage - 1) / layout.rowsPerPage);
         setMeasuredDimension(pageOffset(pageCount - 1) + width, height);
     }
 
@@ -271,8 +311,8 @@ final class TileGrid extends ViewGroup {
 
     private int pitch() { return unit + gap; }
     private int pageOffset(int page) { return page * pageStep; }
-    private int cellLeft(TileLayout.Cell cell) { return pageOffset(cell.page()) + gridLeft + cell.column() * pitch(); }
-    private int cellTop(TileLayout.Cell cell) { return getPaddingTop() + cell.pageRow() * pitch(); }
+    private int cellLeft(TileLayout.Cell cell) { return pageOffset(layout.page(cell)) + gridLeft + cell.column() * pitch(); }
+    private int cellTop(TileLayout.Cell cell) { return getPaddingTop() + layout.pageRow(cell) * pitch(); }
     private int spanPixels(int span) { return span * pitch() - gap; }
     private int dp(float value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     private float sp(float value) { return value * getResources().getDisplayMetrics().scaledDensity; }
@@ -280,7 +320,7 @@ final class TileGrid extends ViewGroup {
     PanelAnimation.SwipeTargets horizontalTargets(int page, Predicate<String> inLowerPanel) {
         List<TileView> visible = new ArrayList<>();
         for (TileView view : views) {
-            if (view.cell.page() == page && view.isAttachedToWindow()
+            if (layout.page(view.cell) == page && view.isAttachedToWindow()
                     && view.getWidth() > 0 && view.getHeight() > 0
                     && view.getVisibility() == VISIBLE) visible.add(view);
         }
@@ -305,13 +345,13 @@ final class TileGrid extends ViewGroup {
     }
 
     @Override protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-        return (nativeSwipePage < 0 || ((TileView) child).cell.page() == nativeSwipePage)
+        return (nativeSwipePage < 0 || layout.page(((TileView) child).cell) == nativeSwipePage)
                 && super.drawChild(canvas, child, drawingTime);
     }
 
     private void updatePageAccessibility(int page) {
         for (TileView view : views) {
-            int importance = view.cell.page() == page
+            int importance = layout.page(view.cell) == page
                     ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS;
             if (view.getImportantForAccessibility() != importance) view.setImportantForAccessibility(importance);
         }
@@ -319,7 +359,7 @@ final class TileGrid extends ViewGroup {
 
     private void applyPageLag(float lag) {
         for (TileView view : views) {
-            float row = view.cell.pageRow() / (float) (TileLayout.ROWS_PER_PAGE - 1);
+            float row = layout.pageRow(view.cell) / (float) (layout.rowsPerPage - 1);
             view.pageContent.setTranslationX(lag * (.35f + .65f * row));
         }
     }
@@ -329,10 +369,10 @@ final class TileGrid extends ViewGroup {
     private IndicatorPose indicatorPose(int page) {
         TileView bottom = null;
         for (TileView view : views) {
-            if (view.cell.page() == page && (bottom == null || view.getBottom() > bottom.getBottom())) bottom = view;
+            if (layout.page(view.cell) == page && (bottom == null || view.getBottom() > bottom.getBottom())) bottom = view;
         }
         if (bottom == null) {
-            return new IndicatorPose(getPaddingTop() + spanPixels(TileLayout.ROWS_PER_PAGE), 1, 0);
+            return new IndicatorPose(getPaddingTop() + spanPixels(layout.rowsPerPage), 1, 0);
         }
         View row = bottom.verticalContent;
         float edge = bottom.getBottom() + bottom.getTranslationY() + row.getTranslationY()
@@ -343,7 +383,7 @@ final class TileGrid extends ViewGroup {
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
         if (event.getActionMasked() != MotionEvent.ACTION_DOWN) return gesture != null;
         if (gesture != null) cancelGesture();
-        if (!editing) return false;
+        if (!editing || isDeviceLocked.getAsBoolean()) return false;
         TileView view = at(event.getX(), event.getY());
         if (view == null) return false;
         gesture = view;
@@ -384,8 +424,10 @@ final class TileGrid extends ViewGroup {
                 resizeChoices.put(size, layout);
                 stops.add(new float[]{width, height});
             }
-            spring = springApi.begin(resizeStart.width(), resizeStart.height(), stops, resizeOvertravel,
-                    (w, h) -> drawResizeFrame(view, w, h), () -> post(finishResize), event);
+            if (springApi != null) {
+                spring = springApi.begin(resizeStart.width(), resizeStart.height(), stops, resizeOvertravel,
+                        (w, h) -> drawResizeFrame(view, w, h), () -> post(finishResize), event);
+            }
         }
         return true;
     }
@@ -401,7 +443,7 @@ final class TileGrid extends ViewGroup {
             setPreview(null);
             if (settleResize(event)) return true;
         }
-        if (action == MotionEvent.ACTION_CANCEL || index == -1
+        if (isDeviceLocked.getAsBoolean() || action == MotionEvent.ACTION_CANCEL || index == -1
                 || (action == MotionEvent.ACTION_POINTER_UP
                 && event.getPointerId(event.getActionIndex()) == pointer)) {
             cancelGesture();
@@ -550,20 +592,20 @@ final class TileGrid extends ViewGroup {
     }
 
     private boolean fits(TileView view, TileLayout.Span size) {
-        return TileLayout.isWithinGrid(view.cell.resize(size));
+        return layout.isWithinGrid(view.cell.resize(size));
     }
 
     private TileLayout.Cell findDrop(TileView view, float dx, float dy) {
-        int page = getParent() instanceof Pager pager ? pager.currentPage() : view.cell.page();
+        int page = getParent() instanceof Pager pager ? pager.currentPage() : layout.page(view.cell);
         float x = (dragStart.left + dx - pageOffset(page) - gridLeft) / pitch();
         float y = (dragStart.top + dy - getPaddingTop()) / pitch();
-        int lastColumn = COLUMNS - view.cell.span().columns();
-        int lastRow = TileLayout.ROWS_PER_PAGE - view.cell.span().rows();
+        int lastColumn = layout.columns - view.cell.span().columns();
+        int lastRow = layout.rowsPerPage - view.cell.span().rows();
         if (x < -.85f || x > lastColumn + .85f || y < -.75f || y > lastRow + .75f) return null;
         int column = Math.max(0, Math.min(lastColumn, Math.round(x)));
-        int row = page * TileLayout.ROWS_PER_PAGE + Math.max(0, Math.min(lastRow, Math.round(y)));
+        int row = page * layout.rowsPerPage + Math.max(0, Math.min(lastRow, Math.round(y)));
         TileLayout.Cell candidate = new TileLayout.Cell(new TileLayout.Position(column, row), view.cell.span());
-        return TileLayout.isWithinGrid(candidate) ? candidate : null;
+        return layout.isWithinGrid(candidate) ? candidate : null;
     }
 
     private void moveDragTile(TileView view) {
@@ -579,7 +621,7 @@ final class TileGrid extends ViewGroup {
         dropCell = null;
         if (target == null || target.equals(view.cell)) {
             clearDropHover();
-        } else if (TileLayout.isFree(target, occupied, view.cell)) {
+        } else if (layout.isFree(target, occupied, view.cell)) {
             clearDropHover();
             dropCell = target;
         } else if (!nearDrop(target, dragDx, dragDy, HOVER_RADIUS)) {
@@ -643,7 +685,7 @@ final class TileGrid extends ViewGroup {
 
     private void previewOccupiedDrop() {
         if (!moving || gesture == null || hoverCell == null || !nearDrop(hoverCell, dragDx, dragDy, HOVER_RADIUS)) return;
-        List<TileLayout.Cell> displaced = TileLayout.afterMove(occupied, gesture.cell, hoverCell);
+        List<TileLayout.Cell> displaced = layout.afterMove(occupied, gesture.cell, hoverCell);
         if (displaced == null) return;
         dropCell = hoverCell;
         setPreview(displaced);
@@ -660,11 +702,11 @@ final class TileGrid extends ViewGroup {
     private void commitDrop(TileView view, float dx, float dy) {
         TileLayout.Cell target = findDrop(view, dx, dy);
         if (target == null || target.equals(view.cell)) return;
-        if (TileLayout.isFree(target, occupied, view.cell)) {
+        if (layout.isFree(target, occupied, view.cell)) {
             view.cell = target;
         } else {
             List<TileLayout.Cell> placement = target.equals(dropCell) && previewLayout != null
-                    ? previewLayout : TileLayout.afterMove(occupied, view.cell, target);
+                    ? previewLayout : layout.afterMove(occupied, view.cell, target);
             if (placement == null) return;
             for (int i = 0; i < views.size(); i++) views.get(i).cell = placement.get(i);
         }
@@ -733,7 +775,7 @@ final class TileGrid extends ViewGroup {
                 && lastFullWidthResize.previousSize().equals(size) && lastFullWidthResize.after().equals(occupied)) {
             return lastFullWidthResize.before();
         }
-        return TileLayout.afterResize(occupied, view.cell, size, manuallyPlaced);
+        return layout.afterResize(occupied, view.cell, size, manuallyPlaced);
     }
 
     private boolean changeSize(TileView view, TileLayout.Span size) {
@@ -742,7 +784,7 @@ final class TileGrid extends ViewGroup {
         if (size.equals(previousSize) || !fits(view, size)) return false;
         List<TileLayout.Cell> resized = resizePlacement(view, size);
         if (resized == null) return false;
-        lastFullWidthResize = size.columns() == COLUMNS && previousSize.columns() == COLUMNS
+        lastFullWidthResize = size.columns() == TileLayout.COLUMNS && previousSize.columns() == TileLayout.COLUMNS
                 ? new FullWidthResize(view, previousSize, List.copyOf(occupied), resized) : null;
         for (int i = 0; i < views.size(); i++) views.get(i).cell = resized.get(i);
         saveLayout();
@@ -770,7 +812,7 @@ final class TileGrid extends ViewGroup {
         PanelAnimation.RowPose pose = firstPose;
         float previousBottom = Float.NEGATIVE_INFINITY;
         for (int first = 0; first < contentRows; ) {
-            int pageRow = first % TileLayout.ROWS_PER_PAGE;
+            int pageRow = first % layout.rowsPerPage;
             if (pageRow == 0) {
                 previousBottom = Float.NEGATIVE_INFINITY;
                 pose = firstPose;
@@ -811,11 +853,11 @@ final class TileGrid extends ViewGroup {
                 : Math.min(pageCount - 1, Math.max(0, clip.right - 1) / pageStep);
         List<TileLayout.Cell> placements = previewLayout == null ? occupied : previewLayout;
         for (int page = firstPage; page <= lastPage; page++) {
-            int rowStart = page * TileLayout.ROWS_PER_PAGE;
-            for (int row = rowStart; row < rowStart + TileLayout.ROWS_PER_PAGE; row++) {
-                for (int col = 0; col < COLUMNS; col++) {
+            int rowStart = page * layout.rowsPerPage;
+            for (int row = rowStart; row < rowStart + layout.rowsPerPage; row++) {
+                for (int col = 0; col < layout.columns; col++) {
                     TileLayout.Cell cell = new TileLayout.Cell(new TileLayout.Position(col, row), TileLayout.Span.SMALL);
-                    if (TileLayout.isFree(cell, placements, null)) drawCell(canvas, cell, 0x32dee7ef);
+                    if (layout.isFree(cell, placements, null)) drawCell(canvas, cell, 0x32dee7ef);
                 }
             }
         }
@@ -893,6 +935,12 @@ final class TileGrid extends ViewGroup {
         @Override public boolean dispatchTouchEvent(MotionEvent event) {
             if (catalogOpen) return false;
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                TileGrid grid = grid();
+                if (grid.layout.columns > TileLayout.COLUMNS
+                        && (event.getX() < grid.gridLeft
+                        || event.getX() >= grid.gridLeft + grid.spanPixels(grid.layout.columns))) {
+                    return false;
+                }
                 if (settle != null && settle.isRunning()) showPage(page, false);
                 downX = event.getRawX();
                 downY = event.getRawY();
@@ -903,7 +951,7 @@ final class TileGrid extends ViewGroup {
                 editorGestureLocked = false;
                 controlGestureLocked = false;
                 TileView tile = grid().at(event.getX() + getScrollX(), event.getY());
-                draggableControl = !grid().editing && tile != null
+                draggableControl = !grid.editing && !grid.isDeviceLocked.getAsBoolean() && tile != null
                         && (tile.source instanceof NativeWidgets.Slider
                         || tile.source instanceof NativeWidgets.Media && tile.cell.span().rows() > 1);
                 resetPageLag();
@@ -1213,9 +1261,14 @@ final class TileGrid extends ViewGroup {
             verticalContent.addView(removeHandle, new FrameLayout.LayoutParams(-1, -1));
             setFocusable(true);
             setOnClickListener(v -> {
-                if (!editing && state != null && state.state() != 0) source.click(v);
+                if (isDeviceLocked.getAsBoolean()) requestUnlock.run();
+                else if (!editing && state != null && state.state() != 0) source.click(v);
             });
             setOnLongClickListener(v -> {
+                if (isDeviceLocked.getAsBoolean()) {
+                    requestUnlock.run();
+                    return true;
+                }
                 if (editing || state == null || !state.longClick()) return false;
                 source.longClick(v);
                 return true;
@@ -1425,14 +1478,16 @@ final class TileGrid extends ViewGroup {
         }
 
         void updateAccessibility() {
-            boolean wrapped = !editing && usesNativeTouch();
+            boolean wrapped = !editing && !locked && usesNativeTouch();
             setImportantForAccessibility(wrapped ? IMPORTANT_FOR_ACCESSIBILITY_NO : IMPORTANT_FOR_ACCESSIBILITY_YES);
+            pageContent.setImportantForAccessibility(locked ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    : IMPORTANT_FOR_ACCESSIBILITY_AUTO);
             if (nativeView != null) nativeView.setImportantForAccessibility(wrapped
                     ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         }
 
         @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-            return !usesNativeTouch() || super.onInterceptTouchEvent(event);
+            return isDeviceLocked.getAsBoolean() || !usesNativeTouch() || super.onInterceptTouchEvent(event);
         }
 
         void start() {
@@ -1465,7 +1520,7 @@ final class TileGrid extends ViewGroup {
             cancelMotion();
             layoutAt(target.left, target.top, target.right, target.bottom);
             if (animate && (Math.abs(x - target.left) > 1 || Math.abs(y - target.top) > 1)) {
-                motion = reflow.move(itemAnimator, this, x - target.left, y - target.top);
+                if (reflow != null) motion = reflow.move(itemAnimator, this, x - target.left, y - target.top);
             }
         }
 
@@ -1526,7 +1581,8 @@ final class TileGrid extends ViewGroup {
         }
 
         @Override public boolean onTouchEvent(MotionEvent event) {
-            if (!editing && state != null && state.secondary() && cell.span().equals(TileLayout.Span.WIDE)
+            if (!isDeviceLocked.getAsBoolean() && !editing && state != null && state.secondary()
+                    && cell.span().equals(TileLayout.Span.WIDE)
                     && event.getActionMasked() == MotionEvent.ACTION_UP
                     && event.getX() >= getWidth() * .52f && isPressed()) {
                 MotionEvent cancel = MotionEvent.obtain(event);
@@ -1553,6 +1609,7 @@ final class TileGrid extends ViewGroup {
         }
 
         @Override public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
+            if (isDeviceLocked.getAsBoolean() && (action == RESIZE_ACTION || action == REMOVE_ACTION)) return false;
             if (editing && action == RESIZE_ACTION) {
                 cycleSize(this);
                 return true;

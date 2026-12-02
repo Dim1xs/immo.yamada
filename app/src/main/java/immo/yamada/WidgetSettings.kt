@@ -260,6 +260,17 @@ class LockeryApplication : Application(), XposedServiceHelper.OnServiceListener 
             runCatching { service.scope.filter { it in hosts }.sorted() }.getOrNull()?.let {
                 put("Enabled module scope", it.joinToString().ifEmpty { "none" })
             }
+            val runningSystemUi = runCatching {
+                service.runningTargets.filter { it.processName == WidgetSettings.SYSTEM_UI }
+            }
+            put("Yamada loaded in SystemUI", runningSystemUi.fold(
+                onSuccess = { targets ->
+                    targets.joinToString { "versionCode=${it.loadedVersionCode}, state=${it.state}" }
+                        .ifEmpty { "no running target reported" }
+                },
+                onFailure = { "unavailable (${it.javaClass.simpleName})" },
+            ))
+            put("Last SystemUI reload request", PanelSettings.lastReloadResult())
         }
     }
 

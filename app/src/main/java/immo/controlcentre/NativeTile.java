@@ -28,9 +28,8 @@ final class NativeTile implements TileSource {
         final Constructor<?> iconView, compactView, wideView, largeView;
         private final RingerViews ringer;
         final Method spanSize, init, setStateImmediately, onStateChanged, onRecycle;
-        final Method tileIcon, iconImage, transitionDrawable, pathProvider, setPathProvider, invalidatePath;
-        final Method mediaValue, mediaRadius, buildMaterial, backgroundView, backgroundLayer, themeLayer;
-        final Object mediaOutline, mediaBackground, mediaTheme;
+        final Method tileIcon, iconImage;
+        final SquareMaterial squareMaterial;
         final Object expandableFactory;
         final Object spans;
         final Field label, importantLabel, secondary, stateDescription, vendorDescription, state, icon, iconSupplier;
@@ -63,7 +62,13 @@ final class NativeTile implements TileSource {
             icon = tileState.getField("icon");
             iconSupplier = tileState.getField("iconSupplier");
             tint = tileState.getField("colorfulConfig");
-            toggleable = tileState.getField("toggleable");
+            Field toggle;
+            try {
+                toggle = tileState.getField("toggleable");
+            } catch (NoSuchFieldException olderTile) {
+                toggle = null;
+            }
+            toggleable = toggle;
             dualTarget = tileState.getField("dualTarget");
             handlesSecondaryClick = tileState.getField("handlesSecondaryClick");
             handlesLongClick = tileState.getField("handlesLongClick");
@@ -77,7 +82,13 @@ final class NativeTile implements TileSource {
             Class<?> iconType = loader.loadClass("com.android.systemui.plugins.qs.QSIconView");
             Class<?> labelType = loader.loadClass(ui + "QsLabelView");
             Class<?> iconClass = loader.loadClass(ui + "OplusQSIconView");
-            iconView = iconClass.getConstructor(Context.class, span, boolean.class);
+            Constructor<?> iconConstructor;
+            try {
+                iconConstructor = iconClass.getConstructor(Context.class, span, boolean.class);
+            } catch (NoSuchMethodException olderIcon) {
+                iconConstructor = iconClass.getConstructor(Context.class, span);
+            }
+            iconView = iconConstructor;
             tileIcon = base.getMethod("getIconView");
             iconImage = iconClass.getMethod("getIconView");
             compactView = loader.loadClass(base.getName() + "OneXOne").getConstructor(Context.class, iconType, labelType);
@@ -99,25 +110,7 @@ final class NativeTile implements TileSource {
                 Log.d(ControlCentreModule.TAG, "Native three-stage ringer view is unavailable", unavailable);
             }
             ringer = threeStage;
-            transitionDrawable = base.getMethod("getTransitionDrawable");
-            Class<?> outline = loader.loadClass("com.oplusos.systemui.common.outline.CornerOutlineProvider");
-            Class<?> background = transitionDrawable.getReturnType();
-            pathProvider = background.getMethod("getPathProvider");
-            setPathProvider = background.getMethod("setPathProvider", outline);
-            invalidatePath = background.getMethod("invalidatePath");
-            mediaRadius = outline.getMethod("getCornerRadius", Drawable.class);
-            Class<?> pool = loader.loadClass("com.oplus.systemui.qs.base.res.SepQSResPool");
-            Object resources = pool.getField("INSTANCE").get(null);
-            Method outlineFlow = pool.getMethod("getMediaPanelOutline");
-            mediaValue = outlineFlow.getReturnType().getMethod("getValue");
-            mediaOutline = outlineFlow.invoke(resources);
-            mediaBackground = pool.getMethod("getMediaPanelDrawable").invoke(resources);
-            mediaTheme = pool.getMethod("getMediaPanelThemeDrawable").invoke(resources);
-            Class<?> builder = loader.loadClass("com.oplus.systemui.qs.base.res.model.QSDrawableBuilder");
-            buildMaterial = resolveMaterialBuilder(builder);
-            backgroundView = base.getMethod("getBg");
-            backgroundLayer = base.getMethod("getBgDrawable");
-            themeLayer = base.getMethod("getThemeDrawable");
+            squareMaterial = SquareMaterial.resolve(loader, base);
             init = base.getMethod("init", tile);
             setStateImmediately = base.getMethod("setStateImmediately", tileState);
             onStateChanged = base.getMethod("onStateChanged", tileState);
@@ -132,17 +125,12 @@ final class NativeTile implements TileSource {
             }
         }
 
-        Drawable material(Object builder, View host, boolean background) throws ReflectiveOperationException {
-            return (Drawable) (buildMaterial.getParameterCount() == 3
-                    ? buildMaterial.invoke(builder, host, background, null)
-                    : buildMaterial.invoke(builder, host, background));
-        }
-
         View createTemplate(Context context, TileLayout.Span span) throws ReflectiveOperationException {
             boolean compact = span.equals(TileLayout.Span.SMALL);
             Constructor<?> layout = compact ? compactView : span.rows() == 1 ? wideView : largeView;
             Object stockSize = spanSize.invoke(spans, compact ? 1 : 2, span.rows());
-            Object icon = iconView.newInstance(context, stockSize, !compact);
+            Object icon = iconView.getParameterCount() == 2 ? iconView.newInstance(context, stockSize)
+                    : iconView.newInstance(context, stockSize, !compact);
             View view = (View) layout.newInstance(context, icon, null);
             if (!compact) {
                 Field labels = span.rows() == 2 ? largeLabels : wideLabels;
@@ -190,6 +178,48 @@ final class NativeTile implements TileSource {
     private final Handler main = new Handler(Looper.getMainLooper());
     private Consumer<State> observer;
     private Object callback;
+    record SquareMaterial(
+            Method transitionDrawable, Method pathProvider, Method setPathProvider, Method invalidatePath,
+            Method mediaRadius, Method mediaValue, Object mediaOutline, Object mediaBackground,
+            Object mediaTheme, Method buildMaterial, Method backgroundView, Method backgroundLayer,
+            Method themeLayer) {
+        Drawable material(Object builder, View host, boolean background) throws ReflectiveOperationException {
+            return (Drawable) (buildMaterial.getParameterCount() == 3
+                    ? buildMaterial.invoke(builder, host, background, null)
+                    : buildMaterial.invoke(builder, host, background));
+        }
+
+        static SquareMaterial resolve(ClassLoader loader, Class<?> base) {
+            try {
+                Method transitionDrawable = base.getMethod("getTransitionDrawable");
+                Class<?> outline = loader.loadClass("com.oplusos.systemui.common.outline.CornerOutlineProvider");
+                Class<?> background = transitionDrawable.getReturnType();
+                Method pathProvider = background.getMethod("getPathProvider");
+                Method setPathProvider = background.getMethod("setPathProvider", outline);
+                Method invalidatePath = background.getMethod("invalidatePath");
+                Method mediaRadius = outline.getMethod("getCornerRadius", Drawable.class);
+                Class<?> pool = loader.loadClass("com.oplus.systemui.qs.base.res.SepQSResPool");
+                Object resources = pool.getField("INSTANCE").get(null);
+                Method outlineFlow = pool.getMethod("getMediaPanelOutline");
+                Method mediaValue = outlineFlow.getReturnType().getMethod("getValue");
+                Object mediaOutline = outlineFlow.invoke(resources);
+                Object mediaBackground = pool.getMethod("getMediaPanelDrawable").invoke(resources);
+                Object mediaTheme = pool.getMethod("getMediaPanelThemeDrawable").invoke(resources);
+                Class<?> builder = loader.loadClass("com.oplus.systemui.qs.base.res.model.QSDrawableBuilder");
+                Method buildMaterial = Api.resolveMaterialBuilder(builder);
+                Method backgroundView = base.getMethod("getBg");
+                Method backgroundLayer = base.getMethod("getBgDrawable");
+                Method themeLayer = base.getMethod("getThemeDrawable");
+                return new SquareMaterial(transitionDrawable, pathProvider, setPathProvider, invalidatePath,
+                        mediaRadius, mediaValue, mediaOutline, mediaBackground, mediaTheme, buildMaterial,
+                        backgroundView, backgroundLayer, themeLayer);
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                Log.d(ControlCentreModule.TAG, "Using the stock square tile material", unavailable);
+                return null;
+            }
+        }
+    }
+
     private record MediaMaterial(Object base, Object theme, Drawable baseLayer, Drawable themeLayer) {}
     private final Map<View, MediaMaterial> squareMaterials = new IdentityHashMap<>();
     private int generation;
@@ -228,31 +258,33 @@ final class NativeTile implements TileSource {
     }
 
     float updateSquareMaterial(View renderer, float fallbackRadius) {
+        SquareMaterial style = api.squareMaterial;
+        if (style == null) return fallbackRadius;
         try {
-            Object outline = api.mediaValue.invoke(api.mediaOutline);
-            Object base = api.mediaValue.invoke(api.mediaBackground);
-            Object theme = api.mediaValue.invoke(api.mediaTheme);
-            Drawable drawable = (Drawable) api.transitionDrawable.invoke(renderer);
-            DrawableWrapper bg = (DrawableWrapper) api.backgroundLayer.invoke(renderer);
-            DrawableWrapper fg = (DrawableWrapper) api.themeLayer.invoke(renderer);
+            Object outline = style.mediaValue.invoke(style.mediaOutline);
+            Object base = style.mediaValue.invoke(style.mediaBackground);
+            Object theme = style.mediaValue.invoke(style.mediaTheme);
+            Drawable drawable = (Drawable) style.transitionDrawable.invoke(renderer);
+            DrawableWrapper bg = (DrawableWrapper) style.backgroundLayer.invoke(renderer);
+            DrawableWrapper fg = (DrawableWrapper) style.themeLayer.invoke(renderer);
             MediaMaterial material = squareMaterials.get(renderer);
             if (material == null || material.base() != base || material.theme() != theme
                     || bg.getDrawable() != material.baseLayer() || fg.getDrawable() != material.themeLayer()) {
-                View host = (View) api.backgroundView.invoke(renderer);
-                Drawable nextBase = api.material(base, host, true);
-                Drawable nextTheme = api.material(theme, host, false);
+                View host = (View) style.backgroundView.invoke(renderer);
+                Drawable nextBase = style.material(base, host, true);
+                Drawable nextTheme = style.material(theme, host, false);
                 if (nextBase != null) {
                     bg.setDrawable(nextBase);
                     fg.setDrawable(nextTheme);
                     squareMaterials.put(renderer, new MediaMaterial(base, theme, nextBase, nextTheme));
                 }
             }
-            if (api.pathProvider.invoke(drawable) != outline) {
-                api.setPathProvider.invoke(drawable, outline);
-                api.invalidatePath.invoke(drawable);
+            if (style.pathProvider.invoke(drawable) != outline) {
+                style.setPathProvider.invoke(drawable, outline);
+                style.invalidatePath.invoke(drawable);
                 renderer.invalidate();
             }
-            return (float) api.mediaRadius.invoke(outline, drawable);
+            return (float) style.mediaRadius.invoke(outline, drawable);
         } catch (ReflectiveOperationException error) {
             Log.w(ControlCentreModule.TAG, "Unable to update the square tile material", error);
             return fallbackRadius;
@@ -350,7 +382,7 @@ final class NativeTile implements TileSource {
             if (TextUtils.isEmpty(status)) status = (CharSequence) api.stateDescription.get(state);
             int value = api.state.getInt(state);
             if (TextUtils.isEmpty(status)
-                    && (value == 0 || api.toggleable.getBoolean(state) || api.toggleState.isInstance(state))) {
+                    && (value == 0 || (api.toggleable != null && api.toggleable.getBoolean(state)) || api.toggleState.isInstance(state))) {
                 status = switch (value) {
                     case 0 -> localized(context, "Unavailable", "Недоступно");
                     case 2, 101 -> localized(context, "On", "Вкл.");

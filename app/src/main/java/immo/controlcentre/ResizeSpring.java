@@ -22,7 +22,16 @@ final class ResizeSpring {
         private final Method overDistance, curveRatio;
         private final AnimationCallbacks animationCallbacks;
 
-        Api(ClassLoader loader) throws ReflectiveOperationException {
+        static Api resolve(ClassLoader loader) {
+            try {
+                return new Api(loader);
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                Log.i(ControlCentreModule.TAG, "ColorOS resize spring unavailable", unavailable);
+                return null;
+            }
+        }
+
+        private Api(ClassLoader loader) throws ReflectiveOperationException {
             String name = "com.coui.appcompat.animation.COUISpringDragHelper";
             Class<?> type = loader.loadClass(name);
             Class<?> observerType;

@@ -60,19 +60,21 @@ public final class ControlCentreModule extends XposedModule {
             onMain(() -> {
                 Object[] state = (Object[]) param.getSavedInstanceState();
                 for (HookHandle handle : param.getOldHookHandles()) handle.unhook();
-                if (state[0] instanceof ClassLoader loader) {
-                    PanelSession.Api api = installPanel(loader);
-                    if (api != null) {
-                        for (Object controller : (List<?>) state[1]) ensureSession(api, controller);
-                    }
-                }
                 widgets.install(this, process);
                 widgets.restore(this, process, (List<?>) state[2]);
+                if (state[0] instanceof ClassLoader loader) {
+                    PanelSession.Api api = installPanel(loader);
+                    if (api == null) throw new IllegalStateException(panelInstallError);
+                    for (Object controller : (List<?>) state[1]) ensureSession(api, controller);
+                }
                 log(Log.INFO, TAG, "Hot reload applied in " + process);
                 return null;
             });
         } catch (Exception error) {
-            throw new IllegalStateException("Unable to restore Yamada after hot reload", error);
+            Throwable cause = error instanceof java.util.concurrent.ExecutionException ? error.getCause() : error;
+            Log.e(TAG, "Unable to restore Yamada after hot reload", cause);
+            log(Log.ERROR, TAG, "Unable to restore Yamada after hot reload: " + cause);
+            throw new IllegalStateException("Unable to restore Yamada after hot reload: " + cause, cause);
         }
     }
 
@@ -84,6 +86,8 @@ public final class ControlCentreModule extends XposedModule {
         }
         return task.get();
     }
+
+    private String panelInstallError;
 
     private PanelSession.Api installPanel(ClassLoader loader) {
         panelLoader = loader;
@@ -131,8 +135,9 @@ public final class ControlCentreModule extends XposedModule {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             for (int i = hooks.size() - 1; i >= 0; i--) hooks.get(i).unhook();
             String message = "Unsupported control centre contract while " + stage;
+            panelInstallError = message + ": " + error;
             // LSPosed's tagged summary and logcat's exception can be collected separately.
-            log(Log.WARN, TAG, message + ": " + error);
+            log(Log.WARN, TAG, panelInstallError);
             Log.w(TAG, message, error);
             return null;
         }

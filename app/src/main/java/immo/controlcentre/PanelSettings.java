@@ -16,10 +16,13 @@ public final class PanelSettings {
     static final String CASCADE = "opening_cascade";
     private static final int DEFAULT_CASCADE = 100;
     private static volatile XposedService service;
+    private static volatile String reloadResult = "not requested";
     private static final AtomicBoolean reloadRequested = new AtomicBoolean();
     private static final AtomicBoolean reloadInFlight = new AtomicBoolean();
 
     private PanelSettings() {}
+
+    public static String lastReloadResult() { return reloadResult; }
 
     private static SharedPreferences local(Context context) {
         return context.createDeviceProtectedStorageContext()
@@ -74,12 +77,16 @@ public final class PanelSettings {
         reloadRequested.set(false);
         CompletableFuture.runAsync(() -> {
             boolean submitted = false;
+            reloadResult = "no running SystemUI target reported";
             try {
                 for (HookedTarget target : connected.getRunningTargets()) {
                     if (!"com.android.systemui".equals(target.getProcessName())) continue;
+                    reloadResult = "versionCode=" + target.getLoadedVersionCode() + ", state=" + target.getState();
                     if (target.getState() != HookedTarget.State.STALE
                             && target.getState() != HookedTarget.State.FAILED) continue;
+                    reloadResult = "request sent for versionCode=" + target.getLoadedVersionCode();
                     connected.hotReloadModule(target, null, (finished, result) -> {
+                        reloadResult = result.status() + (result.message() == null ? "" : ": " + result.message());
                         if (result.status() == HotReloadResult.Status.SUCCEEDED) {
                             Log.i(ControlCentreModule.TAG, "Yamada reloaded in SystemUI");
                         } else {
@@ -92,6 +99,7 @@ public final class PanelSettings {
                     break;
                 }
             } catch (RuntimeException error) {
+                reloadResult = error.toString();
                 Log.w(ControlCentreModule.TAG, "Unable to request SystemUI hot reload", error);
             } finally {
                 if (!submitted) finishReloadRequest();

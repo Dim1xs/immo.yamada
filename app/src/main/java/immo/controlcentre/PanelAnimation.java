@@ -35,6 +35,7 @@ final class PanelAnimation {
     final Method shadeSwipeClipping;
     final Constructor<?> swipeGroups;
     final Field personalDelegate, otherDelegate, springSystem, draggingPastEnd;
+    final Field animatorFacade;
     static final String SWIPE_OVERFLOW_TAG = "tag_should_handle_ignore_parent_bounds_scroll";
 
     PanelAnimation(ClassLoader loader, Class<?> controller, Class<?> personal, Class<?> other)
@@ -42,18 +43,24 @@ final class PanelAnimation {
         Class<?> proxy = loader.loadClass("com.oplus.systemui.plugins.qs.customize.view.animation.pull.PullAnimationProxy");
         personalDelegate = ControlCentreModule.field(personal, "$$delegate_0");
         otherDelegate = ControlCentreModule.field(other, "$$delegate_0");
-        rowView = proxy.getMethod("getAnimatorView", int.class);
         rowCount = proxy.getMethod("getSubSize");
-        animator = controller.getMethod("getQsPanelAnimatorManager");
-        Class<?> animatorType = animator.getReturnType();
-        elementsChain = animatorType.getDeclaredMethod("getQsElementsChain");
-        elementsChain.setAccessible(true);
-        isAnimating = animatorType.getMethod("isAnimating", View.class);
+        Method manager;
+        try {
+            manager = controller.getMethod("getQsPanelAnimatorManager");
+        } catch (NoSuchMethodException olderPanel) {
+            manager = null;
+        }
+        animator = manager;
+        rowView = proxy.getMethod(manager == null ? "getSpringView" : "getAnimatorView", int.class);
+        animatorFacade = manager == null ? ControlCentreModule.field(controller, "qsPanelAnimatorFacade") : null;
+        Class<?> animatorType = manager == null ? animatorFacade.getType() : manager.getReturnType();
+        elementsChain = manager == null ? null : animatorType.getDeclaredMethod("getQsElementsChain");
+        if (elementsChain != null) elementsChain.setAccessible(true);
+        isAnimating = manager == null ? null : animatorType.getMethod("isAnimating", View.class);
         fractionRunning = animatorType.getMethod("isFractionAnimationRunning");
-        Class<?> chainType = elementsChain.getReturnType();
-        springSystem = ControlCentreModule.field(chainType, "springSystem");
-        draggingPastEnd = ControlCentreModule.field(chainType, "isMotionMove");
-        isIdle = springSystem.getType().getMethod("getIsIdle");
+        springSystem = elementsChain == null ? null : ControlCentreModule.field(elementsChain.getReturnType(), "springSystem");
+        draggingPastEnd = elementsChain == null ? null : ControlCentreModule.field(elementsChain.getReturnType(), "isMotionMove");
+        isIdle = springSystem == null ? null : springSystem.getType().getMethod("getIsIdle");
         Method targets;
         try {
             targets = controller.getDeclaredMethod("getExtraAnimationViews");

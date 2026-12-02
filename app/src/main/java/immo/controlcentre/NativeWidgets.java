@@ -80,16 +80,17 @@ final class NativeWidgets {
             createMedia = bindMedia.getReturnType().getMethod("createView", span, boolean.class, boolean.class);
             recycleMedia = bindMedia.getReturnType().getMethod("recycle", span, View.class);
             Class<?> slider = loader.loadClass("com.oplus.systemui.qs.base.seek.OplusQsBaseToggleSliderLayout");
-            setSliderRadius = slider.getMethod("setCornerRadius", float.class);
+            setSliderRadius = optionalMethod(slider, "setCornerRadius", float.class);
             sliderIcon = slider.getMethod("getToggleView");
             sliderSeekBar = slider.getMethod("getSlider");
             sliderMaterial = HorizontalSliderMaterial.resolve(loader);
             Class<?> normalMedia = loader.loadClass("com.oplus.systemui.qs.media.OplusQsNormalMediaPanelView");
             normalMediaLayout = normalMedia.getDeclaredMethod("updateCapsuleLayout");
-            mediaBackground = normalMedia.getMethod("getTransitionDrawable");
+            mediaBackground = optionalMethod(normalMedia.getSuperclass(), "getTransitionDrawable");
             Field light;
             try {
-                light = ControlCentreModule.field(mediaBackground.getReturnType(), "mediaLightDrawable");
+                light = mediaBackground == null ? null
+                        : ControlCentreModule.field(mediaBackground.getReturnType(), "mediaLightDrawable");
             } catch (NoSuchFieldException unavailable) {
                 light = null;
             }
@@ -116,9 +117,14 @@ final class NativeWidgets {
             largeAnimationBar = optionalMethod(normalMedia.getSuperclass(), "getCouiSeekBar");
             refreshArtworkLight = optionalMethod(normalMedia.getSuperclass(), "access$refreshMultiLightEffect",
                     normalMedia.getSuperclass(), boolean.class, String.class);
-            Class<?> largeMedia = loader.loadClass("com.oplus.systemui.qs.media.SepQsLargeMediaPanelView");
-            seekTimeSize = largeMedia.getDeclaredMethod("setSeekTimeTextSize", int.class);
-            largeMediaLayout = largeMedia.getDeclaredMethod("updateCapsuleLayout");
+            Class<?> largeMedia;
+            try {
+                largeMedia = loader.loadClass("com.oplus.systemui.qs.media.SepQsLargeMediaPanelView");
+            } catch (ClassNotFoundException olderPanel) {
+                largeMedia = loader.loadClass("com.oplus.systemui.qs.media.OplusQsLargeMediaPanelView");
+            }
+            seekTimeSize = optionalMethod(largeMedia, "setSeekTimeTextSize", int.class);
+            largeMediaLayout = optionalMethod(largeMedia, "updateCapsuleLayout");
             largeControls = new MediaSeekbarAppearance.Controls(loader);
             MediaSeekbarAppearance.IntentBar bar = null;
             Method seekObserverUpdate = null, modelInit = null, progressBind = null, seekEdit = null, seekColors = null;
@@ -147,14 +153,20 @@ final class NativeWidgets {
                     .getDeclaredMethod("getNormalDebug");
             mediaActionButton = loader.loadClass("com.oplus.systemui.qs.media.OplusLottieButton")
                     .getConstructor(Context.class, AttributeSet.class);
-            mediaPlaybackButton = loader.loadClass("com.oplus.systemui.qs.media.OplusQsPlayPauseButton")
-                    .getConstructor(Context.class, AttributeSet.class);
+            Constructor<?> playbackButton;
+            try {
+                playbackButton = loader.loadClass("com.oplus.systemui.qs.media.OplusQsPlayPauseButton")
+                        .getConstructor(Context.class, AttributeSet.class);
+            } catch (ClassNotFoundException | NoSuchMethodException olderPlayer) {
+                playbackButton = null;
+            }
+            mediaPlaybackButton = playbackButton;
             mediaLayout = new MediaTileLayout.Api(loader);
         }
 
         void install(ControlCentreModule module, List<HookHandle> hooks) {
             installHorizontalSliderHooks(module, hooks);
-            hooks.add(module.hook(setSliderRadius).intercept(chain -> {
+            if (setSliderRadius != null) hooks.add(module.hook(setSliderRadius).intercept(chain -> {
                 Float widthProgress = sliderWidths.get(chain.getThisObject());
                 if (widthProgress == null || widthProgress == 0) return chain.proceed();
                 float stockRadius = (float) chain.getArg(0);
@@ -185,7 +197,8 @@ final class NativeWidgets {
                 return switch (context.getResources().getResourceEntryName(id)) {
                     case "oplus_media_panel_action_pre", "oplus_media_panel_action_next" ->
                             mediaActionButton.newInstance(context, attrs);
-                    case "oplus_media_panel_action_play_or_pause" -> mediaPlaybackButton.newInstance(context, attrs);
+                    case "oplus_media_panel_action_play_or_pause" -> mediaPlaybackButton == null
+                            ? chain.proceed() : mediaPlaybackButton.newInstance(context, attrs);
                     default -> chain.proceed();
                 };
             }));
@@ -195,7 +208,7 @@ final class NativeWidgets {
                 }
                 return chain.proceed();
             }));
-            hooks.add(module.hook(seekTimeSize).intercept(chain -> {
+            if (seekTimeSize != null) hooks.add(module.hook(seekTimeSize).intercept(chain -> {
                 if (!(chain.getThisObject() instanceof View view) || !largeAppearances.containsKey(view)) {
                     return chain.proceed();
                 }
@@ -203,7 +216,7 @@ final class NativeWidgets {
                         view.getResources().getDisplayMetrics()));
                 return chain.proceed(new Object[]{size});
             }));
-            hooks.add(module.hook(largeMediaLayout).intercept(chain -> {
+            if (largeMediaLayout != null) hooks.add(module.hook(largeMediaLayout).intercept(chain -> {
                 Object result = chain.proceed();
                 var appearance = largeAppearances.get(chain.getThisObject());
                 if (appearance != null) appearance.layoutControls(largeControls);
@@ -233,7 +246,7 @@ final class NativeWidgets {
         }
 
         private void installHorizontalSliderHooks(ControlCentreModule module, List<HookHandle> hooks) {
-            ClassLoader loader = setSliderRadius.getDeclaringClass().getClassLoader();
+            ClassLoader loader = sliderSeekBar.getDeclaringClass().getClassLoader();
             try {
                 Class<?> mirror = loader.loadClass(
                         "com.oplus.systemui.statusbar.policy.OplusQsBrightnessSliderMirrorController");
@@ -780,10 +793,11 @@ final class NativeWidgets {
         }
 
         float cornerRadius(View view, float fallback) {
+            if (api.mediaBackground == null || templates.squareMaterial == null) return fallback;
             try {
                 Object drawable = api.mediaBackground.invoke(((MediaTileLayout) view).visiblePlayer());
-                Object path = templates.pathProvider.invoke(drawable);
-                return (float) templates.mediaRadius.invoke(path, drawable);
+                Object path = templates.squareMaterial.pathProvider().invoke(drawable);
+                return (float) templates.squareMaterial.mediaRadius().invoke(path, drawable);
             } catch (ReflectiveOperationException | RuntimeException error) {
                 return fallback;
             }

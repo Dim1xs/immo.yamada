@@ -9,7 +9,16 @@ final class NativeReflow {
     private final Method stockAnimator, create, start, cancel;
     private final Field itemAnimator;
 
-    NativeReflow(ClassLoader loader, Class<?> personalComponent) throws ReflectiveOperationException {
+    static NativeReflow resolve(ClassLoader loader, Class<?> personalComponent) {
+        try {
+            return new NativeReflow(loader, personalComponent);
+        } catch (ReflectiveOperationException | LinkageError unavailable) {
+            Log.d(ControlCentreModule.TAG, "Stock tile move adapter unavailable", unavailable);
+            return null;
+        }
+    }
+
+    private NativeReflow(ClassLoader loader, Class<?> personalComponent) throws ReflectiveOperationException {
         Class<?> type = loader.loadClass("com.oplus.systemui.qs.base.widget.recyclerview.OplusEditItemAnimator");
         stockAnimator = personalComponent.getDeclaredMethod("getItemSpringAnimator");
         stockAnimator.setAccessible(true);
