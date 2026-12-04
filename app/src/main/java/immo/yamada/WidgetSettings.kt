@@ -54,7 +54,7 @@ internal object WidgetSettings {
         val monochromeIcon: Boolean = false,
     )
 
-    private var service: XposedService? = null
+    @Volatile private var service: XposedService? = null
 
     fun preferencesName(instance: WidgetInstance) =
         if (instance.number == 1) PREFERENCES else "${PREFERENCES}_${instance.type}"
@@ -83,7 +83,7 @@ internal object WidgetSettings {
     fun writeInstances(context: Context, instances: List<WidgetInstance>): Boolean {
         val value = serializeInstances(instances)
         val saved = local(context).edit().putString(CATALOG_INSTANCES, value).commit()
-        if (saved) syncRemote { it.getRemotePreferences(PREFERENCES).edit().putString(CATALOG_INSTANCES, value).commit() }
+        if (saved) publishLater { it.getRemotePreferences(PREFERENCES).edit().putString(CATALOG_INSTANCES, value).commit() }
         return saved
     }
 
@@ -122,6 +122,8 @@ internal object WidgetSettings {
             WidgetKind.COLLAGE -> state.copy(
                 collagePng = prefs.getString("collage_png", "").orEmpty(),
                 fullImageAlpha = prefs.getBoolean("collage_full_alpha", false),
+                photoGrayscale = prefs.getBoolean("collage_grayscale", true),
+                photoColorReady = prefs.getBoolean("collage_color_ready", false),
                 app = prefs.getString("collage_app", "").orEmpty(),
             )
             WidgetKind.CALENDAR -> state.copy(
@@ -151,7 +153,7 @@ internal object WidgetSettings {
     ): Boolean {
         val name = preferencesName(instance)
         val saved = write(local(context, name), instance.kind, state, layers, photoSource)
-        if (saved) syncRemote { write(it.getRemotePreferences(name), instance.kind, state) }
+        if (saved) publishLater { write(it.getRemotePreferences(name), instance.kind, state) }
         return saved
     }
 
@@ -175,20 +177,32 @@ internal object WidgetSettings {
     fun connect(context: Context, connectedService: XposedService?) {
         service = connectedService
         if (connectedService == null) return
-        val instances = instances(context)
-        for (instance in instances) {
-            syncRemote { write(it.getRemotePreferences(preferencesName(instance)), instance.kind, read(context, instance)) }
-        }
-        val selection = serializeInstances(instances)
-        syncRemote {
-            val preferences = it.getRemotePreferences(PREFERENCES)
-            preferences.getString(CATALOG_INSTANCES, null) == selection ||
-                preferences.edit().putString(CATALOG_INSTANCES, selection).commit()
+        val application = context.applicationContext
+        publisher.execute {
+            val instances = instances(application)
+            for (instance in instances) {
+                syncRemote(connectedService) {
+                    write(it.getRemotePreferences(preferencesName(instance)), instance.kind, read(application, instance))
+                }
+            }
+            val selection = serializeInstances(instances)
+            syncRemote(connectedService) {
+                val preferences = it.getRemotePreferences(PREFERENCES)
+                preferences.getString(CATALOG_INSTANCES, null) == selection ||
+                    preferences.edit().putString(CATALOG_INSTANCES, selection).commit()
+            }
         }
     }
 
-    private fun syncRemote(write: (XposedService) -> Boolean) {
+    private val publisher = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    private fun publishLater(write: (XposedService) -> Boolean) {
         val connectedService = service ?: return
+        publisher.execute { syncRemote(connectedService, write) }
+    }
+
+    private fun syncRemote(connectedService: XposedService, write: (XposedService) -> Boolean) {
+        if (service !== connectedService) return
         runCatching { check(write(connectedService)) { "Remote preferences commit failed" } }
             .onFailure { Log.w("Lockery", "Could not publish widget settings to LSPosed", it) }
     }
@@ -228,6 +242,8 @@ internal object WidgetSettings {
             WidgetKind.COLLAGE -> {
                 if (previous.collagePng != state.collagePng) editor.putString("collage_png", state.collagePng)
                 if (previous.fullImageAlpha != state.fullImageAlpha) editor.putBoolean("collage_full_alpha", state.fullImageAlpha)
+                if (previous.photoGrayscale != state.photoGrayscale) editor.putBoolean("collage_grayscale", state.photoGrayscale)
+                if (previous.photoColorReady != state.photoColorReady) editor.putBoolean("collage_color_ready", state.photoColorReady)
                 if (previous.app != state.app) editor.putString("collage_app", state.app)
                 if (layers != null) editor.putString("collage_layers", PhotoCollage.serialize(layers))
             }

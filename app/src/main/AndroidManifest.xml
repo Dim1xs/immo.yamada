@@ -33,7 +33,9 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity-alias>
-        <activity android:name="immo.customizer.CustomizerDetailActivity" android:exported="false" />
-        <activity android:name="immo.yamada.WidgetActivity" android:exported="false" />
+        <activity android:name="immo.customizer.CustomizerDetailActivity" android:exported="false"
+            android:theme="@style/Theme.Lockery.SettingsPage" />
+        <activity android:name="immo.yamada.WidgetActivity" android:exported="false"
+            android:theme="@style/Theme.Lockery.SettingsPage" />
     </application>
 </manifest>

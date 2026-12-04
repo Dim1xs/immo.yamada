@@ -36,6 +36,39 @@ internal object BugReport {
             { grep -E ' (ControlCentreGrid|Lockery)[[:space:]]*:| LSPosedFramework[[:space:]]*:.*\[immo\.yamada,(ControlCentreGrid|Lockery),' || [ "${'$'}?" -eq 1 ]; }
     """.trimIndent()
 
+    private val systemUiCrashCommand = """
+        set -o pipefail
+        /system/bin/logcat -b crash -d -v threadtime -s AndroidRuntime:E '*:S' |
+            awk '
+                /FATAL EXCEPTION:/ { active=0; header=$0; next }
+                /Process: com\.android\.systemui,[[:space:]]+PID:/ {
+                    pid=$3; active=1; if (header != "") print header
+                }
+                active && $3 == pid { print }
+            '
+    """.trimIndent()
+    private val systemUiDropBoxCommand = """
+        set -o pipefail
+        for tag in system_app_crash data_app_crash system_app_wtf; do
+            /system/bin/dumpsys -t 6 dropbox --print "${'$'}tag" || exit 1
+            echo "========================================"
+        done |
+            awk '
+                function flush() { if (systemui) printf "%s", entry; entry=""; systemui=0 }
+                /^========================================/ { flush() }
+                { entry=entry $0 "\n" }
+                /^(Process|Package|Subject): com\.android\.systemui([[:space:],:]|$)/ { systemui=1 }
+                END { flush() }
+            '
+    """.trimIndent()
+
+    private val systemUiTilesCommand = """
+        set -o pipefail
+        /system/bin/logcat -b main -b system -d -v threadtime -s 'SystemUi--QuickSettings:V' '*:S' |
+            { grep -E '(TileEditViewModel|TileEditInteractor|EditablePluginViewHolder|TileOperationHintAction).*innerFake_device' ||
+                [ "$?" -eq 1 ]; }
+    """.trimIndent()
+
     data class Archive(val uri: Uri, val incomplete: Boolean)
 
     suspend fun createDiagnostics(
@@ -43,7 +76,10 @@ internal object BugReport {
         modules: Map<String, String>,
         includeLogs: Boolean,
     ): Archive {
-        val logs = if (includeLogs) moduleLogs(context) else null
+        val logs = if (includeLogs) readDiagnosticLog(context, logCommand) else null
+        val crashes = if (includeLogs) readDiagnosticLog(context, systemUiCrashCommand) else null
+        val persistedCrashes = if (includeLogs) readDiagnosticLog(context, systemUiDropBoxCommand) else null
+        val tileLogs = if (includeLogs) readDiagnosticLog(context, systemUiTilesCommand) else null
         val packageManager = context.packageManager
         val systemPackages = hosts.associateWith { packageInfo(packageManager, it) }
         val moduleDetails = modules + context.xposedDiagnostics()
@@ -68,9 +104,19 @@ internal object BugReport {
                     logs == null -> "root access or logcat unavailable"
                     else -> "module-logs.txt"
                 }}")
+                if (includeLogs) {
+                    appendLine("SystemUI crash buffer: " + if (crashes == null) "unavailable" else "systemui-crashes.txt")
+                    appendLine("SystemUI DropBox: " + if (persistedCrashes == null) "unavailable" else "systemui-dropbox.txt")
+                    appendLine("My Devices system logs: " + if (tileLogs == null) "unavailable" else "systemui-my-devices.txt")
+                }
             })
-            if (logs != null) archive.text("module-logs.txt", logs)
-            includeLogs && logs == null
+            if (logs != null) archive.text("module-logs.txt", logs.ifBlank { "No matching module logs.\n" })
+            if (crashes != null) archive.text("systemui-crashes.txt", crashes.ifBlank { "No SystemUI crashes in logcat.\n" })
+            if (persistedCrashes != null) archive.text("systemui-dropbox.txt",
+                persistedCrashes.ifBlank { "No retained SystemUI crashes in Android DropBox.\n" })
+            if (tileLogs != null) archive.text("systemui-my-devices.txt",
+                tileLogs.ifBlank { "No matching My Devices system logs.\n" })
+            includeLogs && (logs == null || crashes == null || persistedCrashes == null || tileLogs == null)
         }
     }
 
@@ -165,17 +211,17 @@ internal object BugReport {
         closeEntry()
     }
 
-    private suspend fun moduleLogs(context: Context): String? {
+    private suspend fun readDiagnosticLog(context: Context, command: String): String? {
         val file = File.createTempFile("module-logcat-", ".txt", context.cacheDir)
         try {
-            if (!runRootCommand(logCommand, 20, file)) return null
+            if (!runRootCommand(command, 20, file)) return null
             return RandomAccessFile(file, "r").use { log ->
                 val start = (log.length() - LOG_LIMIT).coerceAtLeast(0)
                 log.seek(start)
                 if (start > 0) log.readLine()
                 val bytes = ByteArray((log.length() - log.filePointer).toInt())
                 log.readFully(bytes)
-                bytes.toString(Charsets.UTF_8).ifBlank { "No matching module logs in the recent buffer.\n" }
+                bytes.toString(Charsets.UTF_8)
             }
         } catch (_: IOException) {
             return null

@@ -4,7 +4,6 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -125,7 +124,7 @@ internal fun SettingsScaffold(
     bottomOverlay: Dp = 0.dp,
     headerEffect: SettingsHeaderEffect = SettingsHeaderEffect.FROSTED,
     toolbarActions: @Composable RowScope.() -> Unit = {},
-    content: @Composable (PaddingValues, Dp) -> Unit,
+    content: @Composable (PaddingValues) -> Unit,
 ) {
     val backdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
@@ -146,8 +145,7 @@ internal fun SettingsScaffold(
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         contentAlignment = Alignment.TopCenter,
     ) {
-        BoxWithConstraints(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-            val minimumBodyHeight = (maxHeight - titleTop - bottom - 24.dp).coerceAtLeast(0.dp)
+        Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
             Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(colors.canvas)) {
                 content(
                     PaddingValues(
@@ -155,7 +153,6 @@ internal fun SettingsScaffold(
                         top = titleTop + (if (expandedTitle) titleHeight else 0.dp) + 6.dp,
                         bottom = bottom + 18.dp,
                     ),
-                    minimumBodyHeight,
                 )
                 if (expandedTitle) Text(
                     title,
@@ -179,7 +176,7 @@ internal fun SettingsScaffold(
                 )
             }
             when (headerEffect) {
-                SettingsHeaderEffect.FROSTED -> SettingsScrollEdge(colors.canvas, backdrop, status, titleTop)
+                SettingsHeaderEffect.FROSTED -> if (showBlur) SettingsScrollEdge(colors.canvas, backdrop, status, titleTop)
                 SettingsHeaderEffect.BLUR -> if (showBlur) SettingsScrollEdge(null, backdrop, status, titleTop)
                 SettingsHeaderEffect.NONE -> Unit
             }
@@ -287,9 +284,9 @@ internal fun SettingsPage(
         colors, title, backLabel, onBack, scrollOffset = { scroll.value.toFloat() },
         expandedTitle = expandedTitle, bottomOverlay = bottomOverlay, headerEffect = headerEffect,
         toolbarActions = toolbarActions,
-    ) { padding, minimumHeight ->
+    ) { padding ->
         Column(
-            Modifier.fillMaxSize().verticalScroll(scroll).padding(padding).heightIn(min = minimumHeight),
+            Modifier.fillMaxSize().verticalScroll(scroll).padding(padding),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             content = content,
         )

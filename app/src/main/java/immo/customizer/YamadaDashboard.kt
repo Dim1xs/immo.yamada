@@ -72,7 +72,7 @@ internal enum class DashboardTab(val label: Int, val icon: Int) {
 private val dockMargin = 10.dp
 
 @Composable
-internal fun YamadaDashboard(colors: SettingsColors, screen: @Composable (DashboardTab, Dp) -> Unit) {
+internal fun YamadaDashboard(colors: SettingsColors, active: Boolean, screen: @Composable (DashboardTab, Dp) -> Unit) {
     var selected by rememberSaveable { mutableStateOf(DashboardTab.HOME) }
     var dockSpace by remember { mutableStateOf(66.dp) }
     val tabState = rememberSaveableStateHolder()
@@ -80,15 +80,15 @@ internal fun YamadaDashboard(colors: SettingsColors, screen: @Composable (Dashbo
     val material = rememberSettingsBackdrop(backdrop)
     val density = LocalDensity.current
 
-    BackHandler(enabled = selected != DashboardTab.HOME) { selected = DashboardTab.HOME }
+    BackHandler(enabled = active && selected != DashboardTab.HOME) { selected = DashboardTab.HOME }
     Box(Modifier.fillMaxSize().background(colors.canvas)) {
         AnimatedContent(
             targetState = selected,
             modifier = Modifier.fillMaxSize().layerBackdrop(backdrop),
             transitionSpec = {
                 val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                (fadeIn(tween(170)) + slideInHorizontally(tween(220)) { direction * it / 12 }) togetherWith
-                    (fadeOut(tween(150)) + slideOutHorizontally(tween(220)) { -direction * it / 12 })
+                (fadeIn(tween(100), initialAlpha = .9f) + slideInHorizontally(tween(150)) { direction * it / 18 }) togetherWith
+                    (fadeOut(tween(90)) + slideOutHorizontally(tween(150)) { -direction * it / 24 })
             },
             label = "dashboard tabs",
         ) { tab ->

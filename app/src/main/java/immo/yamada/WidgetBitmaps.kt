@@ -25,7 +25,7 @@ internal object WidgetBitmaps {
     suspend fun load(image: Image): Bitmap? = withContext(Dispatchers.Default) {
         cached(image) ?: runCatching {
             when (image) {
-                is Layer -> WidgetPhoto.bitmap(image.source, image.removeBackground)
+                is Layer -> WidgetPhoto.bitmap(image.source, image.removeBackground, grayscale = false)
                 is Flattened -> {
                     val decoded = WidgetPhoto.decode(image.png, image.maxEdge)
                     if (decoded != null && !image.fullAlpha) WidgetPhoto.restoreLegacyAlpha(decoded) else decoded

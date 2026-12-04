@@ -43,13 +43,13 @@
     <string name="lsposed_disconnected">Disconnected</string>
     <string name="customizer_save_error">Couldn’t save the setting.</string>
     <string name="report_export">Share bug report</string>
-    <string name="report_contents">Firmware, module status and optional logcat messages.</string>
+    <string name="report_contents">Firmware, module status and optional logs and crash reports.</string>
     <string name="apks_export">Share system APKs</string>
     <string name="apks_contents">APK files for System UI, Wallpapers &amp; style and their plugins.</string>
     <string name="report_exporting">Preparing the archive…</string>
-    <string name="report_include_logs">Include module logs</string>
-    <string name="report_logs_help">Collect recent Yamada module messages from logcat. Requires root access.</string>
-    <string name="report_logs_unavailable">Module logs were unavailable.</string>
+    <string name="report_include_logs">Include logs and crashes</string>
+    <string name="report_logs_help">Collect recent Yamada logs and retained System UI crashes. Requires root access.</string>
+    <string name="report_logs_unavailable">Some logs or crash records are unavailable.</string>
     <string name="report_failed">Couldn’t prepare the bug report.</string>
     <string name="apks_incomplete">Some system APKs are unavailable. The archive contains the files that could be read.</string>
     <string name="apks_failed">Couldn’t prepare the system APK archive.</string>
@@ -58,4 +58,16 @@
         <item quantity="one">%d widget configured</item>
         <item quantity="other">%d widgets configured</item>
     </plurals>
+    <string name="grid_appearance">Tile appearance</string>
+    <string name="grid_appearance_help">Corner rounding and 1×1 icon size</string>
+    <string name="grid_corners">Corner rounding</string>
+    <string name="grid_system_radius">System</string>
+    <string name="grid_radius_percent">%1$s%%</string>
+    <string name="grid_icon_scale">1×1 icon size</string>
+    <string name="grid_scale_percent">%1$d%%</string>
+    <string name="grid_reset_appearance">Restore system defaults</string>
+    <string name="collage_fill_widget">Fill widget</string>
+    <string name="collage_pick_color_source">Add the original photo again to recover color in older images.</string>
+    <string name="grid_wide_folders">Wide tiles in folders</string>
+    <string name="grid_wide_folders_help">Show 2×1 tiles in two columns when a folder opens</string>
 </resources>

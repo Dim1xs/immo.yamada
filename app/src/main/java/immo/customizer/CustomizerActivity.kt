@@ -7,9 +7,17 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +29,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -42,12 +51,15 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.window.WindowDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+private val settingsWrites = Dispatchers.IO.limitedParallelism(1)
+
 open class CustomizerActivity : ComponentActivity() {
-    private enum class Page { HOME, GRID, SETTINGS }
+    private enum class Page { HOME, GRID, GRID_APPEARANCE, SETTINGS }
     private enum class Export(val title: Int, val incomplete: Int, val failed: Int) {
         REPORT(R.string.report_export, R.string.report_logs_unavailable, R.string.report_failed),
         APKS(R.string.apks_export, R.string.apks_incomplete, R.string.apks_failed),
@@ -84,7 +96,6 @@ open class CustomizerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        refreshModules()
         setContent {
             val dark = isSystemInDarkTheme()
             val colors = remember(dark) { SettingsColors(dark) }
@@ -106,9 +117,23 @@ open class CustomizerActivity : ComponentActivity() {
     }
 
     private fun refreshModules() {
+        if (page != Page.HOME && page != Page.GRID) return
+        lifecycleScope.launch {
+            if (page == Page.HOME) {
+                widgetCount = withContext(Dispatchers.IO) { WidgetSettings.instances(applicationContext).count { it.active } }
+            }
+            standaloneGrid = withContext(Dispatchers.IO) { PanelSettings.standaloneInstalled(applicationContext) }
+        }
         gridEnabled = PanelSettings.configured(this)
-        widgetCount = WidgetSettings.instances(this).count { it.active }
-        standaloneGrid = PanelSettings.standaloneInstalled(this)
+    }
+
+    private fun saveSetting(write: () -> Boolean, restore: () -> Unit) {
+        lifecycleScope.launch {
+            if (!withContext(settingsWrites + NonCancellable) { write() }) {
+                restore()
+                toast(R.string.customizer_save_error)
+            }
+        }
     }
 
     private fun openWidgetLink(intent: Intent?) {
@@ -117,23 +142,18 @@ open class CustomizerActivity : ComponentActivity() {
 
     private fun openWidgetEditor() = startActivity(Intent(this, WidgetActivity::class.java))
 
-    private fun openPage(page: Page) = startActivity(
-        Intent(this, CustomizerDetailActivity::class.java).putExtra("page", page.name),
-    )
-
     private fun export(kind: Export, includeLogs: Boolean = false) {
         if (exporting != null) return
         exporting = kind
-        val diagnostics = mapOf(
-            "Control centre grid enabled" to gridEnabled.toString(),
-            "Lock screen widgets configured" to widgetCount.toString(),
-            "LSPosed preferences service connected" to moduleConnection.value.toString(),
-        )
         lifecycleScope.launch {
             try {
                 val archive = withContext(Dispatchers.IO) {
                     when (kind) {
-                        Export.REPORT -> BugReport.createDiagnostics(application as LockeryApplication, diagnostics, includeLogs)
+                        Export.REPORT -> BugReport.createDiagnostics(application as LockeryApplication, mapOf(
+                            "Control centre grid enabled" to PanelSettings.configured(applicationContext).toString(),
+                            "Lock screen widgets configured" to WidgetSettings.instances(applicationContext).count { it.active }.toString(),
+                            "LSPosed preferences service connected" to moduleConnection.value.toString(),
+                        ), includeLogs)
                         Export.APKS -> BugReport.createSystemApks(applicationContext)
                     }
                 }
@@ -198,10 +218,39 @@ open class CustomizerActivity : ComponentActivity() {
 
     @Composable
     private fun CustomizerScreen(colors: SettingsColors) {
+        var pages by rememberSaveable { mutableStateOf(arrayListOf(page)) }
+        val stateHolder = rememberSaveableStateHolder()
+        val current = pages.last()
+        fun back() {
+            if (pages.size > 1) pages = ArrayList(pages.dropLast(1)) else finish()
+        }
+        BackHandler(enabled = pages.size > 1, onBack = ::back)
+        AnimatedContent(
+            targetState = current,
+            transitionSpec = {
+                val direction = if (initialState in pages) 1 else -1
+                (fadeIn(tween(105), initialAlpha = .94f) +
+                    slideInHorizontally(tween(150)) { direction * it / 20 }) togetherWith
+                    (fadeOut(tween(90)) + slideOutHorizontally(tween(150)) { -direction * it / 28 })
+            },
+            label = "settings pages",
+        ) { visible ->
+            stateHolder.SaveableStateProvider(visible.name) {
+                PageContent(colors, visible, active = visible == current, openPage = { next ->
+                    if (next != pages.last()) pages = ArrayList(pages + next)
+                }, onBack = ::back)
+            }
+        }
+    }
+
+    @Composable
+    private fun PageContent(
+        colors: SettingsColors, page: Page, active: Boolean, openPage: (Page) -> Unit, onBack: () -> Unit,
+    ) {
         val connected by moduleConnection.collectAsState()
         val back = stringResource(R.string.customizer_back)
         if (page == Page.HOME) {
-            YamadaDashboard(colors) { tab, dockSpace ->
+            YamadaDashboard(colors, active) { tab, dockSpace ->
                 SettingsPage(
                     colors, stringResource(tab.label), back, onBack = null,
                     expandedTitle = tab == DashboardTab.MODULES, bottomOverlay = dockSpace,
@@ -221,29 +270,46 @@ open class CustomizerActivity : ComponentActivity() {
                 ) {
                     when (tab) {
                         DashboardTab.HOME -> HomeContent(colors, connected)
-                        DashboardTab.MODULES -> ModulesContent(colors, connected)
+                        DashboardTab.MODULES -> ModulesContent(colors, connected, openPage)
                     }
                 }
             }
             return
         }
         var includeLogs by rememberSaveable { mutableStateOf(true) }
-        var cascade by rememberSaveable { mutableIntStateOf(PanelSettings.configuredCascade(this)) }
         val title = stringResource(when (page) {
             Page.HOME -> R.string.customizer_home
             Page.GRID -> R.string.control_centre
+            Page.GRID_APPEARANCE -> R.string.grid_appearance
             Page.SETTINGS -> R.string.customizer_settings
         })
-        SettingsPage(colors, title, back, onBack = ::finish) {
+        SettingsPage(colors, title, back, onBack = onBack) {
             when (page) {
                 Page.HOME -> Unit
                 Page.GRID -> {
+                    var cascade by rememberSaveable { mutableIntStateOf(PanelSettings.configuredCascade(this@CustomizerActivity)) }
+                    var wideFolders by rememberSaveable { mutableStateOf(PanelSettings.configuredWideFolders(this@CustomizerActivity)) }
                     SettingsGroup(colors) {
                         SettingsToggle(
                             stringResource(R.string.enable_grid), stringResource(R.string.enable_grid_help), gridEnabled,
                         ) { checked ->
-                            if (PanelSettings.setConfigured(this@CustomizerActivity, checked)) gridEnabled = checked
-                            else toast(R.string.customizer_save_error)
+                            gridEnabled = checked
+                            saveSetting({ PanelSettings.setConfigured(applicationContext, checked) }) {
+                                if (gridEnabled == checked) gridEnabled = PanelSettings.configured(applicationContext)
+                            }
+                        }
+                    }
+                    SettingsGroup(colors) {
+                        SettingsRow(colors, stringResource(R.string.grid_appearance),
+                            stringResource(R.string.grid_appearance_help),
+                            onClick = { openPage(Page.GRID_APPEARANCE) })
+                        SettingsDivider(colors)
+                        SettingsToggle(stringResource(R.string.grid_wide_folders),
+                            stringResource(R.string.grid_wide_folders_help), wideFolders) { checked ->
+                            wideFolders = checked
+                            saveSetting({ PanelSettings.setWideFolders(applicationContext, checked) }) {
+                                if (wideFolders == checked) wideFolders = PanelSettings.configuredWideFolders(applicationContext)
+                            }
                         }
                     }
                     SettingsGroup(colors) {
@@ -253,9 +319,9 @@ open class CustomizerActivity : ComponentActivity() {
                             value = cascade.toFloat(),
                             onValueChange = { cascade = it.roundToInt() },
                             onValueChangeFinished = {
-                                if (!PanelSettings.setCascade(this@CustomizerActivity, cascade)) {
-                                    cascade = PanelSettings.configuredCascade(this@CustomizerActivity)
-                                    toast(R.string.customizer_save_error)
+                                val requested = cascade
+                                saveSetting({ PanelSettings.setCascade(applicationContext, requested) }) {
+                                    if (cascade == requested) cascade = PanelSettings.configuredCascade(applicationContext)
                                 }
                             },
                             valueRange = 0f..200f,
@@ -272,6 +338,7 @@ open class CustomizerActivity : ComponentActivity() {
                     if (!connected) SettingsNote(colors, stringResource(R.string.lsposed_help))
                     if (standaloneGrid && !gridEnabled) SettingsNote(colors, stringResource(R.string.grid_legacy_help))
                 }
+                Page.GRID_APPEARANCE -> GridAppearance(colors)
                 Page.SETTINGS -> {
                     SettingsGroup(colors, stringResource(R.string.customizer_diagnostics)) {
                         SettingsRow(
@@ -303,6 +370,68 @@ open class CustomizerActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun GridAppearance(colors: SettingsColors) {
+        var appearance by remember { mutableStateOf(PanelSettings.appearance(this)) }
+        val numberFormat = remember(resources.configuration.locales[0]) {
+            java.text.NumberFormat.getNumberInstance(resources.configuration.locales[0]).apply {
+                maximumFractionDigits = 1
+            }
+        }
+        fun save() {
+            val requested = appearance
+            saveSetting({ PanelSettings.setAppearance(applicationContext, requested) }) {
+                if (appearance == requested) appearance = PanelSettings.appearance(applicationContext)
+            }
+        }
+        SettingsGroup(colors, stringResource(R.string.grid_corners)) {
+            listOf("1×1", "2×1", "1×2", "2×2", "4×1", "4×2").forEachIndexed { index, size ->
+                if (index > 0) SettingsDivider(colors)
+                val radius = appearance.radiusPercent(index)
+                val value = if (radius < 0) {
+                    stringResource(R.string.grid_system_radius)
+                } else {
+                    stringResource(
+                        R.string.grid_radius_percent,
+                        numberFormat.format(radius.toDouble()),
+                    )
+                }
+                SettingsRow(colors, size, value = value)
+                Slider(
+                    value = if (radius < 0) -5f else radius, valueRange = -5f..100f,
+                    steps = 20,
+                    onValueChange = {
+                        appearance = appearance.withRadiusPercent(index, (it / 5).roundToInt() * 5)
+                    },
+                    onValueChangeFinished = ::save,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+                )
+            }
+        }
+        SettingsGroup(colors) {
+            SettingsRow(colors, stringResource(R.string.grid_icon_scale),
+                value = stringResource(R.string.grid_scale_percent, appearance.iconPercent()))
+            Slider(
+                value = appearance.iconPercent().toFloat(), valueRange = 75f..150f, steps = 14,
+                onValueChange = {
+                    appearance = PanelSettings.Appearance(appearance.radii(), (it / 5).roundToInt() * 5)
+                },
+                onValueChangeFinished = ::save,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+            )
+        }
+        SettingsGroup(colors) {
+            SettingsRow(colors, stringResource(R.string.grid_reset_appearance), onClick = {
+                val previous = appearance
+                val defaults = PanelSettings.defaultAppearance()
+                appearance = defaults
+                saveSetting({ PanelSettings.resetAppearance(applicationContext) }) {
+                    if (appearance == defaults) appearance = previous
+                }
+            })
         }
     }
 
@@ -368,7 +497,7 @@ open class CustomizerActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun ModulesContent(colors: SettingsColors, connected: Boolean) {
+    private fun ModulesContent(colors: SettingsColors, connected: Boolean, openPage: (Page) -> Unit) {
         SettingsGroup(colors) {
             SettingsRow(
                 colors, stringResource(R.string.control_centre), stringResource(R.string.control_centre_summary),

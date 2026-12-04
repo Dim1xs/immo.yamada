@@ -7,6 +7,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -59,9 +60,73 @@ final class GridPreferences {
         return sizes.getOrDefault(id, fallback);
     }
 
+    TileLayout.Span catalogDevice() {
+        return switch (preferences.getInt("catalog_my_devices", 0)) {
+            case 2 -> TileLayout.Span.WIDE;
+            case 4 -> TileLayout.Span.FULL_WIDE;
+            default -> null;
+        };
+    }
+
+    void setCatalogDevice(TileLayout.Span size) {
+        preferences.edit().putInt("catalog_my_devices", size == null ? 0 : size.columns()).apply();
+    }
+
+    TileLayout.Span pluginSize(String id, TileLayout.Span fallback) {
+        int columns = preferences.getInt("plugin_width_" + id, 0);
+        return switch (columns) {
+            case 2 -> TileLayout.Span.WIDE;
+            case 4 -> TileLayout.Span.FULL_WIDE;
+            default -> fallback;
+        };
+    }
+
+    void setPluginSize(String id, TileLayout.Span span) {
+        SharedPreferences.Editor editor = preferences.edit();
+        if (span == null) editor.remove("plugin_width_" + id);
+        else editor.putInt("plugin_width_" + id, span.columns());
+        editor.apply();
+    }
+
     TileLayout.Position position(String id) { return positions.get(id); }
     boolean manuallyPlaced(String id) { return manuallyPlaced.contains(id); }
     List<String> legacyOrder() { return legacyOrder; }
+
+    Map<String, List<String>> folders() {
+        Map<String, List<String>> result = new LinkedHashMap<>();
+        JSONObject saved = new JSONObject();
+        try {
+            saved = new JSONObject(preferences.getString("folders", "{}"));
+        } catch (JSONException ignored) {
+            // A damaged folder list leaves the individual tiles available.
+        }
+        JSONObject folders = saved;
+        saved.keys().forEachRemaining(id -> {
+            JSONArray members = folders.optJSONArray(id);
+            if (members == null || !id.startsWith("folder:")) return;
+            List<String> ids = new ArrayList<>();
+            for (int i = 0; i < members.length(); i++) {
+                String member = members.optString(i);
+                if (!member.isEmpty() && !ids.contains(member)) ids.add(member);
+            }
+            if (ids.size() >= 2) result.put(id, ids);
+        });
+        return result;
+    }
+
+    void saveFolders(Map<String, List<String>> folders) {
+        JSONObject saved = new JSONObject();
+        try {
+            for (var entry : folders.entrySet()) saved.put(entry.getKey(), new JSONArray(entry.getValue()));
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        preferences.edit().putString("folders", saved.toString()).apply();
+    }
+
+    void setFolderPosition(String id, TileLayout.Position position) {
+        positions.put(id, position);
+    }
 
     void saveLayout(Map<String, TileLayout.Cell> layout, Set<String> manual) {
         Map<String, TileLayout.Span> newSizes = new HashMap<>(sizes);

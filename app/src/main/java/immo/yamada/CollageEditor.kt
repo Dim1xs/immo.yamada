@@ -1,6 +1,8 @@
 package immo.yamada
 
 import android.graphics.Paint
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +52,7 @@ internal fun CollageEditor(
     layers: List<CollageLayer>,
     previewSurface: Color,
     opacity: Int,
+    grayscale: Boolean,
     busy: Boolean,
     changed: Boolean,
     error: Boolean,
@@ -72,7 +75,7 @@ internal fun CollageEditor(
             if (layers.isEmpty()) {
                 Text(stringResource(R.string.collage_empty), color = Color.White, fontSize = 14.sp)
             } else {
-                CollageCanvas(layers, selected, opacity, !busy, { selection = it }) { index, x, y ->
+                CollageCanvas(layers, selected, opacity, grayscale, !busy, { selection = it }) { index, x, y ->
                     onLayersChange { latest -> latest.toMutableList().apply {
                         this[index] = this[index].copy(
                             x = (this[index].x + x).coerceIn(0f, 1f),
@@ -95,6 +98,15 @@ internal fun CollageEditor(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            Button(
+                onClick = {
+                    onLayersChange { latest ->
+                        latest.toMutableList().apply { this[selected] = this[selected].fillWidget() }
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.collage_fill_widget)) }
             Text(stringResource(R.string.photo_scale, (layer.scale * 100).roundToInt()), fontSize = 16.sp)
             Slider(
                 value = layer.scale,
@@ -149,6 +161,16 @@ internal fun CollageEditor(
 }
 
 @Composable
+internal fun PhotoColorSelector(grayscale: Boolean, busy: Boolean, onChange: (Boolean) -> Unit) {
+    SegmentButton(
+        items = listOf(stringResource(R.string.photo_color), stringResource(R.string.photo_grayscale)),
+        selectedIndex = if (grayscale) 1 else 0,
+        onSelectedIndexChange = { if (!busy) onChange(it == 1) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
 internal fun PhotoBackgroundToggle(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     val label = stringResource(R.string.remove_photo_background)
     Row(
@@ -171,6 +193,7 @@ private fun CollageCanvas(
     layers: List<CollageLayer>,
     selection: Int,
     opacity: Int,
+    grayscale: Boolean,
     enabled: Boolean,
     onSelect: (Int) -> Unit,
     onMove: (Int, Float, Float) -> Unit,
@@ -187,6 +210,7 @@ private fun CollageCanvas(
     val bitmaps = remember(sources, loaded) { sources.map { loaded[it] ?: WidgetBitmaps.cached(it) } }
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val groupPaint = remember { Paint() }
+    val monochrome = remember { ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) }) }
     val currentLayers by rememberUpdatedState(layers)
     val currentBitmaps by rememberUpdatedState(bitmaps)
     val select by rememberUpdatedState(onSelect)
@@ -223,6 +247,7 @@ private fun CollageCanvas(
         drawIntoCanvas {
             val canvas = it.nativeCanvas
             groupPaint.alpha = (opacity / 100f * 255).roundToInt()
+            groupPaint.colorFilter = if (grayscale) monochrome else null
             val alphaLayer = canvas.saveLayer(0f, 0f, size.width, size.height, groupPaint)
             for ((index, layer) in layers.withIndex()) {
                 val bitmap = bitmaps[index] ?: continue

@@ -8,19 +8,90 @@ import io.github.libxposed.service.HookedTarget;
 import io.github.libxposed.service.HotReloadResult;
 import io.github.libxposed.service.XposedService;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.List;
 
 public final class PanelSettings {
     public static final String PREFERENCES = "panel_settings";
     static final String ENABLED = "enabled";
     static final String CASCADE = "opening_cascade";
     private static final int DEFAULT_CASCADE = 100;
+    static final String APPEARANCE = "tile_appearance";
+    static final String WIDE_FOLDERS = "wide_folders";
+    private static final String RADIUS_FORMAT = "radius,";
+    // 900 is divisible by both the old 90-degree scale and the 100-percent scale.
+    private static final int MAX_RADIUS = 900;
+    public record Appearance(List<Integer> radii, int iconPercent) {
+        float radiusFraction(TileLayout.Span span) {
+            int index = span == null ? -1 : TileLayout.SIZES.indexOf(span);
+            int radius = index >= 0 ? radii.get(index) : -1;
+            return radius < 0 ? -1 : radius / (float) MAX_RADIUS;
+        }
+
+        public float radiusPercent(int index) {
+            int radius = radii.get(index);
+            return radius < 0 ? -1 : radius / 9f;
+        }
+
+        public Appearance withRadiusPercent(int index, int percent) {
+            List<Integer> updated = new java.util.ArrayList<>(radii);
+            updated.set(index, percent < 0 ? -1 : Math.min(100, percent) * 9);
+            return new Appearance(List.copyOf(updated), iconPercent);
+        }
+    }
+    static final Appearance DEFAULT_APPEARANCE = new Appearance(List.of(-1, -1, -1, -1, -1, -1), 100);
     private static volatile XposedService service;
+    private static final Executor PUBLISHER = Executors.newSingleThreadExecutor();
     private static volatile String reloadResult = "not requested";
     private static final AtomicBoolean reloadRequested = new AtomicBoolean();
     private static final AtomicBoolean reloadInFlight = new AtomicBoolean();
 
     private PanelSettings() {}
+
+    public static Appearance appearance(Context context) { return readAppearance(local(context)); }
+    public static Appearance defaultAppearance() { return DEFAULT_APPEARANCE; }
+
+    static Appearance readAppearance(SharedPreferences preferences) {
+        String stored = preferences.getString(APPEARANCE, "");
+        boolean radiusFormat = stored.startsWith(RADIUS_FORMAT);
+        String[] fields = (radiusFormat ? stored.substring(RADIUS_FORMAT.length()) : stored).split(",");
+        if (fields.length != 7 && (radiusFormat || fields.length != 9)) return DEFAULT_APPEARANCE;
+        try {
+            List<Integer> radii = new java.util.ArrayList<>(6);
+            for (int i = 0; i < 6; i++) {
+                int value = Integer.parseInt(fields[i]);
+                radii.add(radiusFormat ? boundedRadius(value) : legacyRadius(value));
+            }
+            if (fields.length == 9 && "1".equals(fields[6])) {
+                java.util.Collections.fill(radii, Math.max(0, legacyRadius(Integer.parseInt(fields[7]))));
+            }
+            return new Appearance(List.copyOf(radii),
+                    Math.max(75, Math.min(150, Integer.parseInt(fields[fields.length - 1]))));
+        } catch (NumberFormatException invalid) {
+            return DEFAULT_APPEARANCE;
+        }
+    }
+
+    private static int boundedRadius(int radius) { return radius < 0 ? -1 : Math.min(MAX_RADIUS, radius); }
+
+    private static int legacyRadius(int value) { return value < 0 ? -1 : Math.min(90, value) * 10; }
+
+    public static boolean setAppearance(Context context, Appearance appearance) {
+        StringBuilder data = new StringBuilder(RADIUS_FORMAT);
+        for (int radius : appearance.radii()) data.append(boundedRadius(radius)).append(',');
+        data.append(appearance.iconPercent());
+        if (!local(context).edit().putString(APPEARANCE, data.toString()).commit()) return false;
+        publishLater(context, false);
+        return true;
+    }
+
+    public static boolean resetAppearance(Context context) {
+        if (!local(context).edit().remove(APPEARANCE).commit()) return false;
+        publishLater(context, false);
+        return true;
+    }
 
     public static String lastReloadResult() { return reloadResult; }
 
@@ -46,9 +117,7 @@ public final class PanelSettings {
 
     public static boolean setConfigured(Context context, boolean enabled) {
         if (!local(context).edit().putBoolean(ENABLED, enabled).commit()) return false;
-        publish(context);
-        reloadRequested.set(true);
-        reloadIfUpdated();
+        publishLater(context, true);
         return true;
     }
 
@@ -56,19 +125,35 @@ public final class PanelSettings {
         return Math.max(0, Math.min(200, local(context).getInt(CASCADE, DEFAULT_CASCADE)));
     }
 
+    public static boolean configuredWideFolders(Context context) {
+        return local(context).getBoolean(WIDE_FOLDERS, false);
+    }
+
+    public static boolean setWideFolders(Context context, boolean enabled) {
+        if (!local(context).edit().putBoolean(WIDE_FOLDERS, enabled).commit()) return false;
+        publishLater(context, false);
+        return true;
+    }
+
     public static boolean setCascade(Context context, int value) {
         int bounded = Math.max(0, Math.min(200, value));
         if (!local(context).edit().putInt(CASCADE, bounded).commit()) return false;
-        publish(context);
+        publishLater(context, false);
         return true;
     }
 
     public static void connect(Context context, XposedService connectedService) {
         service = connectedService;
-        if (connectedService != null) {
-            publish(context);
+        if (connectedService != null) publishLater(context, false);
+    }
+
+    private static void publishLater(Context context, boolean reload) {
+        Context application = context.getApplicationContext();
+        PUBLISHER.execute(() -> {
+            publish(application);
+            if (reload) reloadRequested.set(true);
             reloadIfUpdated();
-        }
+        });
     }
 
     private static void reloadIfUpdated() {
@@ -119,9 +204,14 @@ public final class PanelSettings {
             SharedPreferences preferences = connected.getRemotePreferences(PREFERENCES);
             boolean enabled = configured(context);
             int cascade = configuredCascade(context);
+            boolean wideFolders = configuredWideFolders(context);
+            String appearance = local(context).getString(APPEARANCE, "");
             if (!preferences.contains(ENABLED) || preferences.getBoolean(ENABLED, false) != enabled
-                    || preferences.getInt(CASCADE, DEFAULT_CASCADE) != cascade) {
-                if (!preferences.edit().putBoolean(ENABLED, enabled).putInt(CASCADE, cascade).commit()) {
+                    || preferences.getInt(CASCADE, DEFAULT_CASCADE) != cascade
+                    || !appearance.equals(preferences.getString(APPEARANCE, ""))
+                    || preferences.getBoolean(WIDE_FOLDERS, false) != wideFolders) {
+                if (!preferences.edit().putBoolean(ENABLED, enabled).putInt(CASCADE, cascade)
+                        .putString(APPEARANCE, appearance).putBoolean(WIDE_FOLDERS, wideFolders).commit()) {
                     Log.w(ControlCentreModule.TAG, "Unable to publish grid settings to LSPosed");
                 }
             }

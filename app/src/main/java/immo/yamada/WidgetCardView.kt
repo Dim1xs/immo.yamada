@@ -76,7 +76,8 @@ internal class WidgetCardView(
         }
         contentDescription = label
         image?.let { view ->
-            view.scaleType = ImageView.ScaleType.FIT_CENTER
+            view.scaleType = if (kind == WidgetKind.COLLAGE) ImageView.ScaleType.CENTER_CROP
+                else ImageView.ScaleType.FIT_CENTER
             addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
         text?.let { view ->
@@ -116,7 +117,10 @@ internal class WidgetCardView(
                 image?.colorFilter = if (state.photoGrayscale && state.photoColorReady) monochrome else null
                 renderPhoto(state.photoPng, state.fullImageAlpha)
             }
-            WidgetKind.COLLAGE -> renderPhoto(state.collagePng, state.fullImageAlpha)
+            WidgetKind.COLLAGE -> {
+                image?.colorFilter = if (state.photoGrayscale) monochrome else null
+                renderPhoto(state.collagePng, state.fullImageAlpha)
+            }
             WidgetKind.APP_SHORTCUT -> {
                 if (state.app != renderedApp) {
                     renderedApp = state.app

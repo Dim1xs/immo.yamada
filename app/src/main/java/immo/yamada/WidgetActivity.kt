@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -55,6 +54,7 @@ import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -116,7 +116,8 @@ class WidgetActivity : ComponentActivity() {
                 }
                 val positions = listOf(.28f, .72f, .5f, .16f, .84f, .62f)
                 draft.layers += sources.mapIndexed { index, source ->
-                    CollageLayer(source.png, positions[draft.layers.size + index], original = source.original)
+                    val layer = CollageLayer(source.png, positions[draft.layers.size + index], original = source.original)
+                    if (draft.layers.isEmpty() && sources.size == 1) layer.fillWidget() else layer
                 }
                 draft.error = sources.size < minOf(uris.size, slots)
             } finally {
@@ -151,7 +152,7 @@ class WidgetActivity : ComponentActivity() {
                             draft = draft(instance),
                             previewSurface = colors.preview,
                             onRemove = onRemove,
-                            onChange = { save(instance, it) },
+                            onChange = { settings -> lifecycleScope.launch { save(instance, settings) } },
                             onChoosePhoto = {
                                 photoTarget = instance
                                 pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -161,7 +162,10 @@ class WidgetActivity : ComponentActivity() {
                                 pickCollage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             },
                             onRemovePhotoBackground = { remove -> updatePhoto(instance, removeBackground = remove) },
-                            onPhotoGrayscale = { grayscale -> updatePhoto(instance, grayscale = grayscale) },
+                            onPhotoGrayscale = { grayscale ->
+                                if (instance.kind == WidgetKind.COLLAGE) updateCollageColor(instance, grayscale)
+                                else updatePhoto(instance, grayscale = grayscale)
+                            },
                             onSaveCollage = { saveCollage(instance) },
                         )
                     },
@@ -189,13 +193,26 @@ class WidgetActivity : ComponentActivity() {
     }
 
     private fun updateInstances(next: List<WidgetInstance>) {
-        saveError = !WidgetSettings.writeInstances(this, next)
-        if (!saveError) instances = next
+        instances = next
+        lifecycleScope.launch {
+            saveError = !withContext(widgetWrites + NonCancellable) { WidgetSettings.writeInstances(applicationContext, next) }
+            if (saveError && instances == next) {
+                val saved = withContext(widgetWrites) { WidgetSettings.instances(applicationContext) }
+                if (instances == next) instances = saved
+            }
+        }
     }
 
-    private fun save(instance: WidgetInstance, settings: WidgetSettings.State, photoSource: WidgetPhoto.Source? = null) {
-        saveError = !WidgetSettings.write(this, instance, settings, photoSource = photoSource)
-        if (!saveError) draft(instance).settings = settings
+    private suspend fun save(instance: WidgetInstance, settings: WidgetSettings.State, photoSource: WidgetPhoto.Source? = null) {
+        val draft = draft(instance)
+        draft.settings = settings
+        saveError = !withContext(widgetWrites + NonCancellable) {
+            WidgetSettings.write(applicationContext, instance, settings, photoSource = photoSource)
+        }
+        if (saveError && draft.settings == settings) {
+            val saved = withContext(widgetWrites) { WidgetSettings.read(applicationContext, instance) }
+            if (draft.settings == settings) draft.settings = saved
+        }
     }
 
     private fun upgradeCollages() = lifecycleScope.launch {
@@ -206,10 +223,16 @@ class WidgetActivity : ComponentActivity() {
             if (layers.isEmpty()) continue
             val png = withContext(Dispatchers.Default) { runCatching { PhotoCollage.render(layers) }.getOrNull() }
                 ?: continue
-            val latest = WidgetSettings.read(this@WidgetActivity, instance)
-            if (latest.fullImageAlpha || latest.collagePng != old.collagePng) continue
-            val next = latest.copy(collagePng = png, fullImageAlpha = true)
-            if (WidgetSettings.write(this@WidgetActivity, instance, next)) drafts[instance.type]?.settings = next
+            val upgraded = withContext(widgetWrites) {
+                val latest = WidgetSettings.read(applicationContext, instance)
+                if (latest.fullImageAlpha || latest.collagePng != old.collagePng) return@withContext false
+                WidgetSettings.write(applicationContext, instance,
+                    latest.copy(collagePng = png, fullImageAlpha = true, photoColorReady = true))
+            }
+            val draft = drafts[instance.type]
+            if (upgraded && draft != null && !draft.settings.fullImageAlpha && draft.settings.collagePng == old.collagePng) {
+                draft.settings = draft.settings.copy(collagePng = png, fullImageAlpha = true, photoColorReady = true)
+            }
         }
     }
 
@@ -249,17 +272,20 @@ class WidgetActivity : ComponentActivity() {
         }
     }
 
-    private fun saveCollage(instance: WidgetInstance) = lifecycleScope.launch {
+    private fun updateCollageColor(instance: WidgetInstance, grayscale: Boolean) = lifecycleScope.launch {
         val draft = draft(instance)
+        if (draft.busy || draft.settings.photoGrayscale == grayscale) return@launch
+        if (grayscale || draft.settings.photoColorReady || draft.savedLayers.isEmpty()) {
+            save(instance, draft.settings.copy(photoGrayscale = grayscale))
+            return@launch
+        }
         draft.busy = true
         draft.error = false
-        val layers = draft.layers
         try {
+            val layers = draft.savedLayers
             val png = withContext(Dispatchers.Default) { PhotoCollage.render(layers) }
-            val next = draft.settings.copy(collagePng = png, fullImageAlpha = true)
-            check(WidgetSettings.write(this@WidgetActivity, instance, next, layers))
-            draft.settings = next
-            draft.savedLayers = layers
+            save(instance, draft.settings.copy(photoGrayscale = false, photoColorReady = true,
+                collagePng = png, fullImageAlpha = true))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -268,7 +294,37 @@ class WidgetActivity : ComponentActivity() {
             draft.busy = false
         }
     }
+
+    private fun saveCollage(instance: WidgetInstance) = lifecycleScope.launch {
+        val draft = draft(instance)
+        draft.busy = true
+        draft.error = false
+        val layers = draft.layers
+        var pending: WidgetSettings.State? = null
+        try {
+            val png = withContext(Dispatchers.Default) { PhotoCollage.render(layers) }
+            val next = draft.settings.copy(collagePng = png, fullImageAlpha = true, photoColorReady = true)
+            pending = next
+            draft.settings = next
+            check(withContext(widgetWrites + NonCancellable) {
+                WidgetSettings.write(applicationContext, instance, next, layers)
+            })
+            draft.savedLayers = layers
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            draft.error = true
+            if (pending == draft.settings) {
+                val saved = withContext(widgetWrites) { WidgetSettings.read(applicationContext, instance) }
+                if (draft.settings == pending) draft.settings = saved
+            }
+        } finally {
+            draft.busy = false
+        }
+    }
 }
+
+private val widgetWrites = Dispatchers.IO.limitedParallelism(1)
 
 private class WidgetDraft(settings: WidgetSettings.State, layers: List<CollageLayer>) {
     var settings by mutableStateOf(settings)
@@ -297,13 +353,13 @@ private fun WidgetScreen(
             if (scroll.firstVisibleItemIndex == 0) scroll.firstVisibleItemScrollOffset.toFloat() else Float.POSITIVE_INFINITY
         },
         headerEffect = SettingsHeaderEffect.BLUR,
-    ) { padding, minimumHeight ->
+    ) { padding ->
         LazyColumn(
             Modifier.fillMaxSize(), state = scroll, contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                Box(Modifier.heightIn(min = if (instances.isEmpty() && !saveError) minimumHeight else 0.dp)) {
+                Box(if (instances.isEmpty() && !saveError) Modifier.fillParentMaxHeight() else Modifier) {
                     WidgetCatalogPicker(onAdd)
                 }
             }
@@ -356,6 +412,7 @@ private fun WidgetEditor(
                     layers = draft.layers,
                     previewSurface = previewSurface,
                     opacity = opacity,
+                    grayscale = state.photoGrayscale,
                     busy = draft.busy,
                     changed = draft.layers != draft.savedLayers,
                     error = draft.error,
@@ -386,12 +443,7 @@ private fun WidgetEditor(
                         Text(stringResource(action))
                     }
                     if (draft.error) Text(stringResource(R.string.photo_error), fontSize = 14.sp)
-                    SegmentButton(
-                        items = listOf(stringResource(R.string.photo_color), stringResource(R.string.photo_grayscale)),
-                        selectedIndex = if (state.photoGrayscale) 1 else 0,
-                        onSelectedIndexChange = { if (!draft.busy) onPhotoGrayscale(it == 1) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    PhotoColorSelector(state.photoGrayscale, draft.busy, onPhotoGrayscale)
                     if (!state.photoGrayscale && !state.photoColorReady && state.photoPng.isNotEmpty()) {
                         Text(stringResource(R.string.photo_pick_color_source), fontSize = 14.sp)
                     }
@@ -403,7 +455,14 @@ private fun WidgetEditor(
                     )
                     WidgetAppPicker(state.app) { onChange(state.copy(app = it)) }
                 }
-                WidgetKind.COLLAGE -> WidgetAppPicker(state.app) { onChange(state.copy(app = it)) }
+                WidgetKind.COLLAGE -> {
+                    PhotoColorSelector(state.photoGrayscale, draft.busy, onPhotoGrayscale)
+                    if (!state.photoGrayscale && (draft.layers.any { !it.original } ||
+                            !state.photoColorReady && state.collagePng.isNotEmpty() && draft.savedLayers.isEmpty())) {
+                        Text(stringResource(R.string.collage_pick_color_source), fontSize = 14.sp)
+                    }
+                    WidgetAppPicker(state.app) { onChange(draft.settings.copy(app = it)) }
+                }
                 WidgetKind.APP_SHORTCUT -> {
                     WidgetAppPicker(state.app) { onChange(state.copy(app = it)) }
                     SegmentButton(

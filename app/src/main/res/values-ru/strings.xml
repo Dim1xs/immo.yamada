@@ -41,13 +41,13 @@
     <string name="lsposed_disconnected">Отключён</string>
     <string name="customizer_save_error">Не удалось сохранить настройку.</string>
     <string name="report_export">Поделиться багрепортом</string>
-    <string name="report_contents">Прошивка, состояние модулей и журналы по выбору.</string>
+    <string name="report_contents">Прошивка, состояние модулей, журналы и сбои по выбору.</string>
     <string name="apks_export">Поделиться системными APK</string>
     <string name="apks_contents">Файлы APK для System UI, «Обои и стиль» и их плагинов.</string>
     <string name="report_exporting">Подготовка архива…</string>
-    <string name="report_include_logs">Добавить журналы модулей</string>
-    <string name="report_logs_help">Собрать недавние сообщения модулей Yamada из logcat. Нужен root-доступ.</string>
-    <string name="report_logs_unavailable">Журналы модулей недоступны.</string>
+    <string name="report_include_logs">Добавить журналы и сбои</string>
+    <string name="report_logs_help">Собрать журналы Yamada и сохранённые сбои System UI. Нужен root-доступ.</string>
+    <string name="report_logs_unavailable">Часть журналов или записей о сбоях недоступна.</string>
     <string name="report_failed">Не удалось подготовить багрепорт.</string>
     <string name="apks_incomplete">Часть системных APK недоступна. В архив вошли файлы, которые удалось прочитать.</string>
     <string name="apks_failed">Не удалось подготовить архив с системными APK.</string>
@@ -58,4 +58,16 @@
         <item quantity="many">Настроено %d виджетов</item>
         <item quantity="other">Настроено %d виджета</item>
     </plurals>
+    <string name="grid_appearance">Внешний вид плиток</string>
+    <string name="grid_appearance_help">Скругление углов и размер иконок 1×1</string>
+    <string name="grid_corners">Скругление углов</string>
+    <string name="grid_system_radius">Системное</string>
+    <string name="grid_radius_percent">%1$s%%</string>
+    <string name="grid_icon_scale">Размер иконок 1×1</string>
+    <string name="grid_scale_percent">%1$d%%</string>
+    <string name="grid_reset_appearance">Вернуть системный вид</string>
+    <string name="collage_fill_widget">Заполнить виджет</string>
+    <string name="collage_pick_color_source">Добавьте исходное фото заново, чтобы вернуть цвет старым изображениям.</string>
+    <string name="grid_wide_folders">Широкие плитки в папках</string>
+    <string name="grid_wide_folders_help">При раскрытии плитки 2×1 располагаются в два столбца</string>
 </resources>

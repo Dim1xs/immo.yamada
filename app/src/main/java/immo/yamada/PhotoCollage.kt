@@ -7,8 +7,12 @@ import android.graphics.Paint
 import android.graphics.RectF
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 internal data class CollageLayer(
     val png: String,
@@ -18,8 +22,11 @@ internal data class CollageLayer(
     val rotation: Int = 0,
     val original: Boolean = false,
     val removeBackground: Boolean = false,
+    val fill: Boolean = false,
 ) {
     val source get() = WidgetPhoto.Source(png, original)
+
+    fun fillWidget() = copy(x = .5f, y = .5f, scale = 1f, fill = true)
 }
 
 internal object PhotoCollage {
@@ -32,9 +39,16 @@ internal object PhotoCollage {
     const val CORNER_PERCENT = 27
 
     fun bounds(layer: CollageLayer, bitmap: Bitmap, width: Float, height: Float): RectF {
-        val scale = min(height / bitmap.height, width / bitmap.width) * layer.scale
-        val halfWidth = bitmap.width * scale / 2f
-        val halfHeight = bitmap.height * scale / 2f
+        val scale = if (layer.fill) {
+            val angle = Math.toRadians(layer.rotation.toDouble())
+            val horizontal = abs(cos(angle)).toFloat()
+            val vertical = abs(sin(angle)).toFloat()
+            max((width * horizontal + height * vertical) / bitmap.width,
+                (width * vertical + height * horizontal) / bitmap.height)
+        } else min(height / bitmap.height, width / bitmap.width)
+        val zoom = scale * layer.scale
+        val halfWidth = bitmap.width * zoom / 2f
+        val halfHeight = bitmap.height * zoom / 2f
         val x = layer.x * width
         val y = layer.y * height
         return RectF(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight)
@@ -59,7 +73,9 @@ internal object PhotoCollage {
 
     fun render(layers: List<CollageLayer>): String {
         if (layers.isEmpty()) return ""
-        val images = layers.map { layer -> layer to checkNotNull(WidgetPhoto.bitmap(layer.source, layer.removeBackground)) }
+        val images = layers.map { layer ->
+            layer to checkNotNull(WidgetPhoto.bitmap(layer.source, layer.removeBackground, grayscale = false))
+        }
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         for (width in listOf(WIDTH, 288, 216)) {
             val height = (width / ASPECT).roundToInt()
@@ -82,6 +98,7 @@ internal object PhotoCollage {
             put("rotation", layer.rotation)
             put("original", layer.original)
             put("removeBackground", layer.removeBackground)
+            put("fill", layer.fill)
         })
     }.toString()
 
@@ -94,7 +111,8 @@ internal object PhotoCollage {
             val y = item.optDouble("y", .5).coerceIn(0.0, 1.0).toFloat()
             val scale = item.optDouble("scale", .7).coerceIn(MIN_SCALE.toDouble(), MAX_SCALE.toDouble()).toFloat()
             val rotation = item.optInt("rotation", 0).coerceIn(-180, 180)
-            CollageLayer(png, x, y, scale, rotation, item.optBoolean("original"), item.optBoolean("removeBackground"))
+            CollageLayer(png, x, y, scale, rotation, item.optBoolean("original"),
+                item.optBoolean("removeBackground"), item.optBoolean("fill"))
         }
     }
 }
