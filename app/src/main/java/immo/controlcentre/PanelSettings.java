@@ -144,7 +144,7 @@ public final class PanelSettings {
 
     public static void connect(Context context, XposedService connectedService) {
         service = connectedService;
-        if (connectedService != null) publishLater(context, false);
+        if (connectedService != null) publishLater(context, true);
     }
 
     private static void publishLater(Context context, boolean reload) {
