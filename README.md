@@ -22,9 +22,14 @@ Compatibility depends on the firmware build.
 
 ## External widgets
 
-The **External** widget lets any installed app drive a lock-screen card with its own data.
+The **External** widget lets any installed app drive a lock-screen card with its own data. It is available in two sizes:
 
-1. Add **External** in Yamada → Lock screen widgets.
+| Widget | Size |
+| --- | --- |
+| **External** | 2×1 |
+| **External compact** | 1×1 |
+
+1. Add **External** or **External compact** in Yamada → Lock screen widgets.
 2. Send an explicit broadcast from your app:
 
 ```kotlin
@@ -36,9 +41,9 @@ Intent("immo.yamada.action.UPDATE_WIDGET")
     .let(context::sendBroadcast)
 ```
 
-The update is applied to every active External widget. The icon is a base64 PNG whose encoded length must stay under ~230 KB (the same limit Yamada uses for photos). Settings are mirrored to System UI through LSPosed, so no root-only file access is needed.
+The update is applied to every active external widget, so the same payload drives both sizes. The icon is a base64 PNG whose encoded length must stay under ~230 KB (the same limit Yamada uses for photos); square images suit the 1×1 card, wide images suit the 2×1 card. Settings are mirrored to System UI through LSPosed, so no root-only file access is needed.
 
-The `:sample` module is a working standalone example: it draws a heart and a day counter, sends it at midnight, and reschedules after boot.
+The `:sample` module is a working standalone example: it draws a heart and a day counter, switches between the 1×1 and 2×1 layouts, sends the card at midnight, and reschedules after boot.
 
 ## Build
 

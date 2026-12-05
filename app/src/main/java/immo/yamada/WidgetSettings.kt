@@ -139,7 +139,7 @@ internal object WidgetSettings {
                 iconScale = prefs.getInt("shortcut_scale", ICON_SCALE_DEFAULT).coerceIn(ICON_SCALE_MIN, ICON_SCALE_MAX),
                 monochromeIcon = prefs.getBoolean("shortcut_mono", false),
             )
-            WidgetKind.EXTERNAL -> state.copy(
+            WidgetKind.EXTERNAL, WidgetKind.EXTERNAL_SMALL -> state.copy(
                 externalText = limitText(prefs.getString("external_text", "").orEmpty(), EXTERNAL_TEXT_LIMIT),
                 externalIcon = prefs.getString("external_icon", "").orEmpty().takeIf { it.length <= EXTERNAL_ICON_LIMIT }.orEmpty(),
             )
@@ -153,7 +153,7 @@ internal object WidgetSettings {
     }
 
     fun updateExternal(context: Context, text: String, icon: String) {
-        val instances = instances(context).filter { it.kind == WidgetKind.EXTERNAL && it.active }
+        val instances = instances(context).filter { it.kind.isExternal && it.active }
         if (instances.isEmpty()) return
         val normalizedText = limitText(text, EXTERNAL_TEXT_LIMIT)
         // A truncated base64 string can never decode, so drop oversized icons
@@ -275,7 +275,7 @@ internal object WidgetSettings {
                 if (previous.iconScale != state.iconScale) editor.putInt("shortcut_scale", state.iconScale)
                 if (previous.monochromeIcon != state.monochromeIcon) editor.putBoolean("shortcut_mono", state.monochromeIcon)
             }
-            WidgetKind.EXTERNAL -> {
+            WidgetKind.EXTERNAL, WidgetKind.EXTERNAL_SMALL -> {
                 if (previous.externalText != state.externalText) editor.putString("external_text", state.externalText)
                 if (previous.externalIcon != state.externalIcon) editor.putString("external_icon", state.externalIcon)
             }

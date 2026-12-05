@@ -501,7 +501,7 @@ private fun WidgetEditor(
                         enabled = text != state.text,
                     ) { Text(stringResource(R.string.save_text)) }
                 }
-                WidgetKind.EXTERNAL -> {
+                WidgetKind.EXTERNAL, WidgetKind.EXTERNAL_SMALL -> {
                     Text(stringResource(R.string.external_widget_help), fontSize = 14.sp)
                     if (state.externalText.isNotBlank() || state.externalIcon.isNotEmpty()) {
                         Button(

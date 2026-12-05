@@ -28,6 +28,7 @@
     <string name="calendar">Календарь</string>
     <string name="app_shortcut">Приложение</string>
     <string name="external_widget">Внешний</string>
+    <string name="external_widget_small">Внешний компактный</string>
     <string name="external_widget_help">Управляется другим приложением. Добавь виджет, затем отправь в Yamada текст или изображение из приложения.</string>
     <string name="external_widget_clear">Очистить содержимое</string>
     <string name="icon_color">Цветная</string>

@@ -34,7 +34,11 @@ final class LoveWidget {
     private static final String PREFS = "love_days";
     private static final String KEY_START = "start";
     private static final String KEY_TITLE = "title";
-    private static final int WIDTH = 720;
+    private static final String KEY_SIZE = "size";
+    private static final String SIZE_SMALL = "1x1";
+    private static final String SIZE_WIDE = "2x1";
+    private static final int WIDE_WIDTH = 720;
+    private static final int SQUARE = 360;
     private static final int HEIGHT = 360;
 
     private LoveWidget() {
@@ -66,13 +70,22 @@ final class LoveWidget {
         return ChronoUnit.DAYS.between(startDate(context), LocalDate.now());
     }
 
+    /** Whether to render the 1x1 (compact) card instead of the 2x1 one. */
+    static boolean small(Context context) {
+        return SIZE_SMALL.equals(preferences(context).getString(KEY_SIZE, SIZE_SMALL));
+    }
+
+    static void setSmall(Context context, boolean small) {
+        preferences(context).edit().putString(KEY_SIZE, small ? SIZE_SMALL : SIZE_WIDE).apply();
+    }
+
     static void update(Context context) {
         long days = days(context);
         Intent intent = new Intent(ACTION)
                 .setComponent(new ComponentName(YAMADA_PACKAGE, YAMADA_PACKAGE + ".WidgetUpdateReceiver"))
                 .putExtra(EXTRA_TEXT, "\u2764 " + days + " days")
                 .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES | Intent.FLAG_RECEIVER_FOREGROUND);
-        String icon = render(context, days);
+        String icon = render(days, small(context));
         if (icon != null) {
             intent.putExtra(EXTRA_ICON, icon);
         }
@@ -98,22 +111,35 @@ final class LoveWidget {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    private static String render(Context context, long days) {
-        Bitmap bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
+    private static String render(long days, boolean small) {
+        int width = small ? SQUARE : WIDE_WIDTH;
+        Bitmap bitmap = Bitmap.createBitmap(width, HEIGHT, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(Color.WHITE);
 
         Path heart = new Path();
-        buildHeart(150f, 185f, 155f, heart);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xFFFFFFFF);
-        canvas.drawPath(heart, paint);
-
-        paint.setColor(Color.WHITE);
-        paint.setTextAlign(Paint.Align.LEFT);
-        paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        paint.setTextSize(132f);
-        canvas.drawText(Long.toString(days), 290f, 220f, paint);
+        if (small) {
+            // 1x1 layout: heart above the number.
+            buildHeart(180f, 112f, 128f, heart);
+            canvas.drawPath(heart, paint);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            paint.setTextSize(104f);
+            canvas.drawText(Long.toString(days), 180f, 292f, paint);
+            paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            paint.setTextSize(30f);
+            canvas.drawText("days", 180f, 338f, paint);
+        } else {
+            // 2x1 layout: heart on the left, number on the right.
+            buildHeart(150f, 185f, 155f, heart);
+            canvas.drawPath(heart, paint);
+            paint.setTextAlign(Paint.Align.LEFT);
+            paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            paint.setTextSize(132f);
+            canvas.drawText(Long.toString(days), 290f, 220f, paint);
+        }
 
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes);

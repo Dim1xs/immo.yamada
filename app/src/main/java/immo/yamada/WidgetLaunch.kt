@@ -45,7 +45,7 @@ internal object WidgetLaunch {
                 Intent(Intent.ACTION_MAIN)
                     .setComponent(ComponentName(resolved.packageName, resolved.name))
             }
-            WidgetKind.TEXT, WidgetKind.EXTERNAL -> return null
+            WidgetKind.TEXT, WidgetKind.EXTERNAL, WidgetKind.EXTERNAL_SMALL -> return null
         }
         return target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }

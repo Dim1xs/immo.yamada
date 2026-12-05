@@ -14,6 +14,7 @@ import java.time.LocalDate;
 
 public class MainActivity extends Activity {
     private TextView status;
+    private Button shape;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -30,6 +31,14 @@ public class MainActivity extends Activity {
         status = new TextView(this);
         status.setTextSize(18f);
         root.addView(status, matchWrap());
+
+        shape = new Button(this);
+        shape.setOnClickListener(view -> {
+            LoveWidget.setSmall(this, !LoveWidget.small(this));
+            LoveWidget.update(this);
+            refresh();
+        });
+        root.addView(shape, matchWrap(gap));
 
         Button date = new Button(this);
         date.setText("Choose start date");
@@ -92,10 +101,13 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
+        boolean small = LoveWidget.small(this);
+        shape.setText("Widget shape: " + (small ? "1x1" : "2x1") + " (tap to switch)");
         status.setText(
                 "Start date: " + LoveWidget.startDate(this)
                         + "\nDays together: " + LoveWidget.days(this)
-                        + "\n\nIn Yamada: Lock screen widgets > Add widget > External."
+                        + "\n\nIn Yamada: Lock screen widgets > Add widget > "
+                        + (small ? "External compact (1x1)." : "External (2x1).")
         );
     }
 }
