@@ -107,7 +107,8 @@ public class MainActivity extends Activity {
                 "Start date: " + LoveWidget.startDate(this)
                         + "\nDays together: " + LoveWidget.days(this)
                         + "\n\nIn Yamada: Lock screen widgets > Add widget > "
-                        + (small ? "External compact (1x1)." : "External (2x1).")
+                        + (small ? "External compact (1x1)" : "External (2x1)")
+                        + ", then choose Love Days as the source app."
         );
     }
 }

@@ -36,10 +36,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun WidgetAppPicker(selected: String, onChange: (String) -> Unit) {
+internal fun WidgetAppPicker(
+    selected: String,
+    emptyLabel: String? = null,
+    onChange: (String) -> Unit,
+) {
     val context = LocalContext.current
     var open by rememberSaveable { mutableStateOf(false) }
-    val (label, icon) = remember(context, selected) { WidgetLaunch.appearance(context, selected) }
+    val empty = emptyLabel ?: context.getString(R.string.customizer_name)
+    val (label, icon) = remember(context, selected, empty) {
+        if (selected.isEmpty()) empty to null else WidgetLaunch.appearance(context, selected)
+    }
     Button(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -57,8 +64,10 @@ internal fun WidgetAppPicker(selected: String, onChange: (String) -> Unit) {
     }
 
     if (open) Dialog(onDismissRequest = { open = false }) {
-        val apps by produceState(listOf(LaunchableApp("", "Lockery")), context) {
-            value = withContext(Dispatchers.IO) { WidgetLaunch.apps(context) }
+        val apps by produceState(listOf(LaunchableApp("", empty)), context, empty) {
+            value = withContext(Dispatchers.IO) {
+                WidgetLaunch.apps(context).map { if (it.packageName.isEmpty()) it.copy(label = empty) else it }
+            }
         }
         var search by rememberSaveable { mutableStateOf("") }
         val query = search.trim()

@@ -128,9 +128,6 @@ final class LoveWidget {
             paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
             paint.setTextSize(104f);
             canvas.drawText(Long.toString(days), 180f, 292f, paint);
-            paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            paint.setTextSize(30f);
-            canvas.drawText("days", 180f, 338f, paint);
         } else {
             // 2x1 layout: heart on the left, number on the right.
             buildHeart(150f, 185f, 155f, heart);

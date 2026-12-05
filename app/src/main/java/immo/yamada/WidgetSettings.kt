@@ -56,6 +56,7 @@ internal object WidgetSettings {
         val monochromeIcon: Boolean = false,
         val externalText: String = "",
         val externalIcon: String = "",
+        val externalSource: String = "",
     )
 
     @Volatile private var service: XposedService? = null
@@ -140,8 +141,10 @@ internal object WidgetSettings {
                 monochromeIcon = prefs.getBoolean("shortcut_mono", false),
             )
             WidgetKind.EXTERNAL, WidgetKind.EXTERNAL_SMALL -> state.copy(
-                externalText = limitText(prefs.getString("external_text", "").orEmpty(), EXTERNAL_TEXT_LIMIT),
-                externalIcon = prefs.getString("external_icon", "").orEmpty().takeIf { it.length <= EXTERNAL_ICON_LIMIT }.orEmpty(),
+                externalText = limitText(prefs.getString("${kind.key}_text", "").orEmpty(), EXTERNAL_TEXT_LIMIT),
+                externalIcon = prefs.getString("${kind.key}_icon", "").orEmpty()
+                    .takeIf { it.length <= EXTERNAL_ICON_LIMIT }.orEmpty(),
+                externalSource = prefs.getString("${kind.key}_source", "").orEmpty(),
             )
         }
     }
@@ -152,7 +155,7 @@ internal object WidgetSettings {
         return value.substring(0, end)
     }
 
-    fun updateExternal(context: Context, text: String, icon: String) {
+    fun updateExternal(context: Context, text: String, icon: String, source: String? = null) {
         val instances = instances(context).filter { it.kind.isExternal && it.active }
         if (instances.isEmpty()) return
         val normalizedText = limitText(text, EXTERNAL_TEXT_LIMIT)
@@ -161,6 +164,8 @@ internal object WidgetSettings {
         val normalizedIcon = icon.takeIf { it.length <= EXTERNAL_ICON_LIMIT }.orEmpty()
         for (instance in instances) {
             val current = read(context, instance)
+            // An empty source accepts every app; a bound widget only accepts its app.
+            if (current.externalSource.isNotEmpty() && current.externalSource != source) continue
             if (current.externalText == normalizedText && current.externalIcon == normalizedIcon) continue
             write(context, instance, current.copy(externalText = normalizedText, externalIcon = normalizedIcon))
         }
@@ -276,8 +281,11 @@ internal object WidgetSettings {
                 if (previous.monochromeIcon != state.monochromeIcon) editor.putBoolean("shortcut_mono", state.monochromeIcon)
             }
             WidgetKind.EXTERNAL, WidgetKind.EXTERNAL_SMALL -> {
-                if (previous.externalText != state.externalText) editor.putString("external_text", state.externalText)
-                if (previous.externalIcon != state.externalIcon) editor.putString("external_icon", state.externalIcon)
+                if (previous.externalText != state.externalText) editor.putString("${kind.key}_text", state.externalText)
+                if (previous.externalIcon != state.externalIcon) editor.putString("${kind.key}_icon", state.externalIcon)
+                if (previous.externalSource != state.externalSource) {
+                    editor.putString("${kind.key}_source", state.externalSource)
+                }
             }
         }
         return editor.commit()

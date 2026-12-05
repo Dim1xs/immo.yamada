@@ -502,6 +502,12 @@ private fun WidgetEditor(
                     ) { Text(stringResource(R.string.save_text)) }
                 }
                 WidgetKind.EXTERNAL, WidgetKind.EXTERNAL_SMALL -> {
+                    Text(stringResource(R.string.external_widget_source), fontSize = 14.sp)
+                    WidgetAppPicker(
+                        selected = state.externalSource,
+                        onChange = { onChange(state.copy(externalSource = it)) },
+                        emptyLabel = stringResource(R.string.external_widget_any_app),
+                    )
                     Text(stringResource(R.string.external_widget_help), fontSize = 14.sp)
                     if (state.externalText.isNotBlank() || state.externalIcon.isNotEmpty()) {
                         Button(

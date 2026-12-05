@@ -34,10 +34,18 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleDebug :sample:assembleDebug --no-daemon --stacktrace
 
+      - name: Stage APKs
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/
+          cp sample/build/outputs/apk/debug/sample-debug.apk dist/
+
       - uses: actions/upload-artifact@v4
+        id: upload
         with:
-          name: yamada-and-love-days
+          name: yamada-love-days
           if-no-files-found: error
-          path: |
-            app/build/outputs/apk/debug/*.apk
-            sample/build/outputs/apk/debug/*.apk
+          path: dist/*.apk
+
+      - name: Add download link to the run summary
+        run: echo "### [Download yamada-love-days.zip](${{ steps.upload.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"

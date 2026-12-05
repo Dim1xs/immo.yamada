@@ -30,7 +30,8 @@ The **External** widget lets any installed app drive a lock-screen card with its
 | **External compact** | 1×1 |
 
 1. Add **External** or **External compact** in Yamada → Lock screen widgets.
-2. Send an explicit broadcast from your app:
+2. Open the widget's editor and pick the **source app** allowed to update it, or leave **Any app**.
+3. Send an explicit broadcast from your app:
 
 ```kotlin
 Intent("immo.yamada.action.UPDATE_WIDGET")
@@ -41,9 +42,9 @@ Intent("immo.yamada.action.UPDATE_WIDGET")
     .let(context::sendBroadcast)
 ```
 
-The update is applied to every active external widget, so the same payload drives both sizes. The icon is a base64 PNG whose encoded length must stay under ~230 KB (the same limit Yamada uses for photos); square images suit the 1×1 card, wide images suit the 2×1 card. Settings are mirrored to System UI through LSPosed, so no root-only file access is needed.
+Every external widget keeps its own content. The sender is identified by the Android package that sent the broadcast, so a widget bound to an app only accepts that app's updates — add several external widgets (both sizes, in any combination) and bind each one to a different app to show several apps' data at the same time. **Any app** keeps the open behavior where every sender updates the widget. The icon is a base64 PNG whose encoded length must stay under ~230 KB (the same limit Yamada uses for photos); square images suit the 1×1 card, wide images suit the 2×1 card. Settings are mirrored to System UI through LSPosed, so no root-only file access is needed.
 
-The `:sample` module is a working standalone example: it draws a heart and a day counter, switches between the 1×1 and 2×1 layouts, sends the card at midnight, and reschedules after boot.
+The `:sample` module is a working standalone example: it draws a heart and a day counter, switches between the 1×1 and 2×1 layouts, sends the card at midnight, and reschedules after boot. Add it as the source app to see its data.
 
 ## Build
 
@@ -57,7 +58,7 @@ On Windows, double-click `build-app.bat`, `build-sample.bat`, or `build-all.bat`
 
 The APKs are written to `app/build/outputs/apk/debug/` and `sample/build/outputs/apk/debug/`.
 
-[`.github/workflows/build.yml`](.github/workflows/build.yml) builds both APKs on every push to `test` or `main` and uploads them as the `yamada-and-love-days` artifact.
+[`.github/workflows/build.yml`](.github/workflows/build.yml) builds both APKs on every push to `test` or `main` and uploads them as the `yamada-love-days` artifact — a zip with both APKs at its root, also linked from the run summary.
 
 ## Bugs
 
