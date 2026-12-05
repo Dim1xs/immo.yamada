@@ -141,7 +141,7 @@ internal object WidgetSettings {
             )
             WidgetKind.EXTERNAL -> state.copy(
                 externalText = limitText(prefs.getString("external_text", "").orEmpty(), EXTERNAL_TEXT_LIMIT),
-                externalIcon = prefs.getString("external_icon", "").orEmpty().take(EXTERNAL_ICON_LIMIT),
+                externalIcon = prefs.getString("external_icon", "").orEmpty().takeIf { it.length <= EXTERNAL_ICON_LIMIT }.orEmpty(),
             )
         }
     }
@@ -156,7 +156,9 @@ internal object WidgetSettings {
         val instances = instances(context).filter { it.kind == WidgetKind.EXTERNAL && it.active }
         if (instances.isEmpty()) return
         val normalizedText = limitText(text, EXTERNAL_TEXT_LIMIT)
-        val normalizedIcon = icon.take(EXTERNAL_ICON_LIMIT)
+        // A truncated base64 string can never decode, so drop oversized icons
+        // and let the widget fall back to the text payload instead.
+        val normalizedIcon = icon.takeIf { it.length <= EXTERNAL_ICON_LIMIT }.orEmpty()
         for (instance in instances) {
             val current = read(context, instance)
             if (current.externalText == normalizedText && current.externalIcon == normalizedIcon) continue

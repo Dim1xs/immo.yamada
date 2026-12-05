@@ -2,8 +2,6 @@ package immo.yamada.lovedays;
 
 import android.app.Activity;
 import android.app.DatePickerDialog;
-import android.content.ActivityNotFoundException;
-import android.content.ComponentName;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.ViewGroup;
@@ -47,7 +45,7 @@ public class MainActivity extends Activity {
         root.addView(update, matchWrap(gap));
 
         Button open = new Button(this);
-        open.setText("Open Yamada widget settings");
+        open.setText("Open Yamada");
         open.setOnClickListener(view -> openYamada());
         root.addView(open, matchWrap(gap));
 
@@ -85,13 +83,12 @@ public class MainActivity extends Activity {
     }
 
     private void openYamada() {
-        Intent intent = new Intent("immo.yamada.action.EDIT_WIDGETS")
-                .setComponent(new ComponentName("immo.yamada", "immo.yamada.MainActivity"));
-        try {
-            startActivity(intent);
-        } catch (ActivityNotFoundException error) {
+        Intent intent = getPackageManager().getLaunchIntentForPackage(LoveWidget.YAMADA_PACKAGE);
+        if (intent == null) {
             Toast.makeText(this, "Yamada is not installed.", Toast.LENGTH_SHORT).show();
+            return;
         }
+        startActivity(intent);
     }
 
     private void refresh() {

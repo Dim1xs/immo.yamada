@@ -106,7 +106,7 @@ final class LoveWidget {
         Path heart = new Path();
         buildHeart(150f, 185f, 155f, heart);
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xFFFF6B81);
+        paint.setColor(0xFFFFFFFF);
         canvas.drawPath(heart, paint);
 
         paint.setColor(Color.WHITE);
@@ -114,15 +114,6 @@ final class LoveWidget {
         paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         paint.setTextSize(132f);
         canvas.drawText(Long.toString(days), 290f, 220f, paint);
-
-        paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        paint.setTextSize(42f);
-        canvas.drawText("days", 293f, 282f, paint);
-
-        paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        paint.setTextSize(36f);
-        paint.setColor(0xCCFFFFFF);
-        canvas.drawText(title(context), 293f, 128f, paint);
 
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes);

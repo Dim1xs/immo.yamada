@@ -42,13 +42,17 @@ The `:sample` module is a working standalone example: it draws a heart and a day
 
 ## Build
 
-Use JDK 17 and Android SDK Platform 37.
+Use JDK 17 or newer and Android SDK Platform 37 with build-tools 36.0.0.
 
 ```sh
 ./gradlew :app:assembleDebug :sample:assembleDebug
 ```
 
-On Windows, use `gradlew.bat`. The APKs are written to `app/build/outputs/apk/debug/` and `sample/build/outputs/apk/debug/`.
+On Windows, double-click `build-app.bat`, `build-sample.bat`, or `build-all.bat`. They discover a JDK and a writable Android SDK automatically; if the only SDK is under `Program Files`, `setup-sdk.bat` copies it to `%LOCALAPPDATA%\Android\Sdk`. Pass `--clean` for a clean build.
+
+The APKs are written to `app/build/outputs/apk/debug/` and `sample/build/outputs/apk/debug/`.
+
+[`.github/workflows/build.yml`](.github/workflows/build.yml) builds both APKs on every push to `test` or `main` and uploads them as the `yamada-and-love-days` artifact.
 
 ## Bugs
 
