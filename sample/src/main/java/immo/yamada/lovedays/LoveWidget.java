@@ -1,6 +1,7 @@
 package immo.yamada.lovedays;
 
 import android.app.AlarmManager;
+import android.app.BroadcastOptions;
 import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Context;
@@ -12,6 +13,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.util.Base64;
 
 import java.io.ByteArrayOutputStream;
@@ -30,6 +32,7 @@ final class LoveWidget {
     static final String ACTION = "immo.yamada.action.UPDATE_WIDGET";
     static final String EXTRA_TEXT = "text";
     static final String EXTRA_ICON = "icon";
+    static final String EXTRA_SOURCE = "source";
 
     private static final String PREFS = "love_days";
     private static final String KEY_START = "start";
@@ -84,12 +87,19 @@ final class LoveWidget {
         Intent intent = new Intent(ACTION)
                 .setComponent(new ComponentName(YAMADA_PACKAGE, YAMADA_PACKAGE + ".WidgetUpdateReceiver"))
                 .putExtra(EXTRA_TEXT, "\u2764 " + days + " days")
+                .putExtra(EXTRA_SOURCE, context.getPackageName())
                 .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES | Intent.FLAG_RECEIVER_FOREGROUND);
         String icon = render(days, small(context));
         if (icon != null) {
             intent.putExtra(EXTRA_ICON, icon);
         }
-        context.sendBroadcast(intent);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // Let Yamada see which app sent this update when bound to a source app.
+            context.sendBroadcast(intent, null,
+                    BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
+        } else {
+            context.sendBroadcast(intent);
+        }
         schedule(context);
     }
 

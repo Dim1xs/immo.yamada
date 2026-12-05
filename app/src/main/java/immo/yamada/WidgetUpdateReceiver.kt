@@ -20,7 +20,11 @@ class WidgetUpdateReceiver : BroadcastReceiver() {
         val text = intent.getStringExtra(EXTRA_TEXT).orEmpty()
         val icon = intent.getStringExtra(EXTRA_ICON).orEmpty()
         if (text.isBlank() && icon.isEmpty()) return
-        runCatching { WidgetSettings.updateExternal(context.applicationContext, text, icon, senderPackage(context)) }
+        // Android 14+ only exposes the sender package when the app opts in with
+        // BroadcastOptions.setShareIdentityEnabled(true), so accept an explicit
+        // package extra as a fallback. A verified sender always wins.
+        val source = senderPackage(context) ?: intent.getStringExtra(EXTRA_SOURCE)
+        runCatching { WidgetSettings.updateExternal(context.applicationContext, text, icon, source) }
             .onFailure { Log.w("Lockery", "Could not apply an external widget update", it) }
     }
 
@@ -49,5 +53,6 @@ class WidgetUpdateReceiver : BroadcastReceiver() {
         const val ACTION_UPDATE = "immo.yamada.action.UPDATE_WIDGET"
         const val EXTRA_TEXT = "text"
         const val EXTRA_ICON = "icon"
+        const val EXTRA_SOURCE = "source"
     }
 }
