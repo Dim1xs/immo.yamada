@@ -37,5 +37,10 @@
             android:theme="@style/Theme.Lockery.SettingsPage" />
         <activity android:name="immo.yamada.WidgetActivity" android:exported="false"
             android:theme="@style/Theme.Lockery.SettingsPage" />
+        <receiver android:name="immo.yamada.WidgetUpdateReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="immo.yamada.action.UPDATE_WIDGET" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

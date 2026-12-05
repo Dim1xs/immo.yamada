@@ -27,6 +27,9 @@
     <string name="collage">Photo collage</string>
     <string name="calendar">Calendar</string>
     <string name="app_shortcut">App shortcut</string>
+    <string name="external_widget">External</string>
+    <string name="external_widget_help">Controlled by another app. Add this widget, then let the app push text or an image to Yamada.</string>
+    <string name="external_widget_clear">Clear content</string>
     <string name="icon_color">Color</string>
     <string name="icon_monochrome">Grayscale</string>
     <string name="icon_scale">Icon size · %1$d%%</string>

@@ -9,7 +9,7 @@ LSPosed module for the ColorOS Control Centre and lock screen.
 ## Features
 
 - Move and resize Control Centre tiles using the pencil menu.
-- Add photo, collage, text, calendar, and app shortcut widgets to the lock screen.
+- Add photo, collage, text, calendar, app shortcut, and external widgets to the lock screen.
 - Export a bug report or a separate archive of system APKs from Yamada settings.
 
 ## Setup
@@ -20,15 +20,35 @@ LSPosed module for the ColorOS Control Centre and lock screen.
 
 Compatibility depends on the firmware build.
 
+## External widgets
+
+The **External** widget lets any installed app drive a lock-screen card with its own data.
+
+1. Add **External** in Yamada → Lock screen widgets.
+2. Send an explicit broadcast from your app:
+
+```kotlin
+Intent("immo.yamada.action.UPDATE_WIDGET")
+    .setComponent(ComponentName("immo.yamada", "immo.yamada.WidgetUpdateReceiver"))
+    .putExtra("text", "❤ 123 days")   // up to 200 characters
+    .putExtra("icon", base64Png)      // optional; shown instead of text
+    .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
+    .let(context::sendBroadcast)
+```
+
+The update is applied to every active External widget. The icon is a base64 PNG whose encoded length must stay under ~230 KB (the same limit Yamada uses for photos). Settings are mirrored to System UI through LSPosed, so no root-only file access is needed.
+
+The `:sample` module is a working standalone example: it draws a heart and a day counter, sends it at midnight, and reschedules after boot.
+
 ## Build
 
 Use JDK 17 and Android SDK Platform 37.
 
 ```sh
-./gradlew :app:assembleDebug
+./gradlew :app:assembleDebug :sample:assembleDebug
 ```
 
-On Windows, use `gradlew.bat`. The APK is written to `app/build/outputs/apk/debug/`.
+On Windows, use `gradlew.bat`. The APKs are written to `app/build/outputs/apk/debug/` and `sample/build/outputs/apk/debug/`.
 
 ## Bugs
 

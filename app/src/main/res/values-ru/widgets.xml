@@ -27,6 +27,9 @@
     <string name="collage">Фотоколлаж</string>
     <string name="calendar">Календарь</string>
     <string name="app_shortcut">Приложение</string>
+    <string name="external_widget">Внешний</string>
+    <string name="external_widget_help">Управляется другим приложением. Добавь виджет, затем отправь в Yamada текст или изображение из приложения.</string>
+    <string name="external_widget_clear">Очистить содержимое</string>
     <string name="icon_color">Цветная</string>
     <string name="icon_monochrome">Чёрно-белая</string>
     <string name="icon_scale">Размер значка · %1$d%%</string>

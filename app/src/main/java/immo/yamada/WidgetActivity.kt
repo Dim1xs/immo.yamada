@@ -501,6 +501,15 @@ private fun WidgetEditor(
                         enabled = text != state.text,
                     ) { Text(stringResource(R.string.save_text)) }
                 }
+                WidgetKind.EXTERNAL -> {
+                    Text(stringResource(R.string.external_widget_help), fontSize = 14.sp)
+                    if (state.externalText.isNotBlank() || state.externalIcon.isNotEmpty()) {
+                        Button(
+                            onClick = { onChange(state.copy(externalText = "", externalIcon = "")) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(R.string.external_widget_clear)) }
+                    }
+                }
             }
             if (kind != WidgetKind.APP_SHORTCUT) BackgroundSelector(state.background) { onChange(state.copy(background = it)) }
             PercentageSlider(

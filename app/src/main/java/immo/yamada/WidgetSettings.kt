@@ -31,6 +31,8 @@ internal object WidgetSettings {
     const val DEFAULT_OPACITY = 70
 
     const val TEXT_LIMIT = 80
+    const val EXTERNAL_TEXT_LIMIT = 200
+    const val EXTERNAL_ICON_LIMIT = 230_000
     const val PHOTO_SCALE_MIN = 25
     const val PHOTO_SCALE_MAX = 200
     const val ICON_SCALE_MIN = 30
@@ -52,6 +54,8 @@ internal object WidgetSettings {
         val app: String = "",
         val iconScale: Int = ICON_SCALE_DEFAULT,
         val monochromeIcon: Boolean = false,
+        val externalText: String = "",
+        val externalIcon: String = "",
     )
 
     @Volatile private var service: XposedService? = null
@@ -135,13 +139,29 @@ internal object WidgetSettings {
                 iconScale = prefs.getInt("shortcut_scale", ICON_SCALE_DEFAULT).coerceIn(ICON_SCALE_MIN, ICON_SCALE_MAX),
                 monochromeIcon = prefs.getBoolean("shortcut_mono", false),
             )
+            WidgetKind.EXTERNAL -> state.copy(
+                externalText = limitText(prefs.getString("external_text", "").orEmpty(), EXTERNAL_TEXT_LIMIT),
+                externalIcon = prefs.getString("external_icon", "").orEmpty().take(EXTERNAL_ICON_LIMIT),
+            )
         }
     }
 
-    fun limitText(value: String): String {
-        if (value.length <= TEXT_LIMIT) return value
-        val end = value.offsetByCodePoints(0, minOf(TEXT_LIMIT, value.codePointCount(0, value.length)))
+    fun limitText(value: String, limit: Int = TEXT_LIMIT): String {
+        if (value.length <= limit) return value
+        val end = value.offsetByCodePoints(0, minOf(limit, value.codePointCount(0, value.length)))
         return value.substring(0, end)
+    }
+
+    fun updateExternal(context: Context, text: String, icon: String) {
+        val instances = instances(context).filter { it.kind == WidgetKind.EXTERNAL && it.active }
+        if (instances.isEmpty()) return
+        val normalizedText = limitText(text, EXTERNAL_TEXT_LIMIT)
+        val normalizedIcon = icon.take(EXTERNAL_ICON_LIMIT)
+        for (instance in instances) {
+            val current = read(context, instance)
+            if (current.externalText == normalizedText && current.externalIcon == normalizedIcon) continue
+            write(context, instance, current.copy(externalText = normalizedText, externalIcon = normalizedIcon))
+        }
     }
 
     fun write(
@@ -252,6 +272,10 @@ internal object WidgetSettings {
                 if (previous.app != state.app) editor.putString("shortcut_app", state.app)
                 if (previous.iconScale != state.iconScale) editor.putInt("shortcut_scale", state.iconScale)
                 if (previous.monochromeIcon != state.monochromeIcon) editor.putBoolean("shortcut_mono", state.monochromeIcon)
+            }
+            WidgetKind.EXTERNAL -> {
+                if (previous.externalText != state.externalText) editor.putString("external_text", state.externalText)
+                if (previous.externalIcon != state.externalIcon) editor.putString("external_icon", state.externalIcon)
             }
         }
         return editor.commit()

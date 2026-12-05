@@ -38,10 +38,12 @@ internal class WidgetCardView(
 ) : FrameLayout(context) {
     private val label = kind.systemLabel(resources.configuration.locales[0].language)
     private val image = when (kind) {
-        WidgetKind.PHOTO, WidgetKind.COLLAGE, WidgetKind.APP_SHORTCUT -> ImageView(context)
+        WidgetKind.PHOTO, WidgetKind.COLLAGE, WidgetKind.APP_SHORTCUT, WidgetKind.EXTERNAL -> ImageView(context)
         else -> null
     }
-    private val text = if (kind in setOf(WidgetKind.PHOTO, WidgetKind.TEXT, WidgetKind.COLLAGE)) TextView(context) else null
+    private val text = if (kind in setOf(WidgetKind.PHOTO, WidgetKind.TEXT, WidgetKind.COLLAGE, WidgetKind.EXTERNAL)) {
+        TextView(context)
+    } else null
     private val calendar = if (kind == WidgetKind.CALENDAR) WidgetCalendarView(context) else null
     private var photoRequest: WidgetBitmaps.Flattened? = null
     private var displayedPhoto: WidgetBitmaps.Flattened? = null
@@ -89,7 +91,11 @@ internal class WidgetCardView(
             val horizontal = (8 * resources.displayMetrics.density).roundToInt()
             val vertical = (4 * resources.displayMetrics.density).roundToInt()
             view.setPaddingRelative(horizontal, vertical, horizontal, vertical)
-            view.setAutoSizeTextTypeUniformWithConfiguration(10, 17, 1, TypedValue.COMPLEX_UNIT_SP)
+            view.setAutoSizeTextTypeUniformWithConfiguration(
+                if (kind == WidgetKind.EXTERNAL) 14 else 10,
+                if (kind == WidgetKind.EXTERNAL) 30 else 17,
+                1, TypedValue.COMPLEX_UNIT_SP,
+            )
             view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
@@ -143,11 +149,29 @@ internal class WidgetCardView(
                 if (text?.text != value) text?.text = value
                 contentDescription = value
             }
+            WidgetKind.EXTERNAL -> {
+                val icon = state.externalIcon
+                if (icon.isNotEmpty()) {
+                    text?.text = ""
+                    renderPhoto(icon, fullAlpha = true)
+                } else {
+                    photoRequest = null
+                    photoJob?.cancel()
+                    image?.setImageBitmap(null)
+                    val value = state.externalText.ifBlank { label }
+                    if (text?.text != value) text?.text = value
+                }
+                contentDescription = state.externalText.ifBlank { label }
+            }
         }
     }
 
     private fun renderPhoto(png: String, fullAlpha: Boolean) {
-        val maxEdge = if (kind == WidgetKind.COLLAGE) PhotoCollage.WIDTH else WidgetPhoto.MAX_EDGE
+        val maxEdge = when (kind) {
+            WidgetKind.COLLAGE -> PhotoCollage.WIDTH
+            WidgetKind.EXTERNAL -> EXTERNAL_MAX_EDGE
+            else -> WidgetPhoto.MAX_EDGE
+        }
         val request = WidgetBitmaps.Flattened(png, maxEdge, fullAlpha)
         if (photoRequest == request) return
         photoRequest = request
@@ -264,5 +288,9 @@ internal class WidgetCardView(
         if (background === drawable) return
         (background as? SystemWidgetBlur.Background)?.release()
         background = drawable
+    }
+
+    private companion object {
+        const val EXTERNAL_MAX_EDGE = 1024
     }
 }
