@@ -1200,6 +1200,18 @@ final class TileGrid extends ViewGroup {
         closeFolder(true);
     }
 
+    /**
+     * The control centre started to close (back gesture, swipe up). The folder card is attached to the
+     * window root, so it would otherwise stay on screen until the panel is completely gone. Outside edit
+     * mode it disappears at once; in edit mode it still folds away with its own animation.
+     */
+    void collapseFolderForPanelClose(boolean instant) {
+        FolderPanel panel = openFolder;
+        if (panel == null) return;
+        if (instant) closeFolder();
+        else panel.dismiss();
+    }
+
     private void closeFolder(boolean refreshGrid) {
         FolderPanel panel = openFolder;
         if (panel == null) return;
@@ -2367,6 +2379,11 @@ final class TileGrid extends ViewGroup {
         private boolean paging, catalogOpen, shadeSwipe, editorGestureLocked, nativeGesture;
         private int viewportHeight;
         private boolean draggableControl, controlGestureLocked;
+        // A horizontal slide that starts on the ringer selector belongs to the selector alone: it must
+        // neither page the grid nor reach the stock panel pager or the shade.
+        private boolean ringerSliding;
+        private NativeTile ringerSource;
+        private View ringerAnchor;
         private int page, startScroll, laidOutPageStep;
         private ValueAnimator settle;
         private ValueAnimator indicatorFade;
@@ -2468,6 +2485,14 @@ final class TileGrid extends ViewGroup {
                         && (!grid.isDeviceLocked.getAsBoolean() || tile.source.nativeTouchOnKeyguard())
                         && (tile.source instanceof NativeWidgets.Slider
                         || tile.source instanceof NativeWidgets.Media && tile.cell.span().rows() > 1);
+                endRingerSlide();
+                if (!grid.editing && tile != null && tile.nativeView != null
+                        && (!grid.isDeviceLocked.getAsBoolean() || tile.source.nativeTouchOnKeyguard())
+                        && tile.source instanceof NativeTile ringer && ringer.isThreeStageView(tile.nativeView)) {
+                    ringerSource = ringer;
+                    ringerAnchor = tile.nativeView;
+                    draggableControl = true;
+                }
                 resetPageLag();
                 if (usesLandscapePaging() && grid.pageCount > 1) velocityTracker = VelocityTracker.obtain();
             }
@@ -2478,9 +2503,14 @@ final class TileGrid extends ViewGroup {
                 velocityTracker.addMovement(raw);
                 raw.recycle();
             }
+            if (ringerSource != null && event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                // Interception callbacks may be skipped after the selector locks the gesture.
+                wantsPageSwipe(event);
+            }
             boolean handled = super.dispatchTouchEvent(event);
             if (event.getActionMasked() == MotionEvent.ACTION_UP || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
                 clearPagingVelocity();
+                endRingerSlide();
                 downTime = -1;
                 editorGestureLocked = false;
                 controlGestureLocked = false;
@@ -2490,7 +2520,7 @@ final class TileGrid extends ViewGroup {
 
         @Override public void requestDisallowInterceptTouchEvent(boolean disallow) {
             // Regular tile descendants can request a lock before the swipe axis is known.
-            if (editorGestureLocked || paging || disallow && !draggableControl) return;
+            if (editorGestureLocked || paging || ringerSliding || disallow && !draggableControl) return;
             controlGestureLocked = disallow;
             super.requestDisallowInterceptTouchEvent(disallow);
         }
@@ -2503,6 +2533,16 @@ final class TileGrid extends ViewGroup {
         boolean wantsPageSwipe(MotionEvent event) {
             if (catalogOpen || downTime != event.getDownTime()) return false;
             int action = event.getActionMasked();
+            if (ringerSource != null) {
+                if (ringerSliding) return true;
+                if (action == MotionEvent.ACTION_MOVE && event.getPointerCount() == 1 && !paging) {
+                    float slideX = event.getRawX() - downX, slideY = event.getRawY() - downY;
+                    if (Math.abs(slideX) > slop && Math.abs(slideX) > Math.abs(slideY)) {
+                        startRingerSlide();
+                        return true;
+                    }
+                }
+            }
             if (editorGestureLocked && (action == MotionEvent.ACTION_POINTER_DOWN
                     || action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_MOVE)) return true;
             if (action != MotionEvent.ACTION_MOVE || event.getPointerCount() != 1) return false;
@@ -2517,7 +2557,25 @@ final class TileGrid extends ViewGroup {
             return false;
         }
 
+        private void startRingerSlide() {
+            ringerSliding = true;
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            if (ringerSource != null) ringerSource.beginSliding(ringerAnchor);
+        }
+
+        private void endRingerSlide() {
+            if (ringerSliding && ringerSource != null) ringerSource.endSliding(ringerAnchor);
+            ringerSource = null;
+            ringerAnchor = null;
+            ringerSliding = false;
+        }
+
         @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+            if (ringerSource != null) {
+                // Lets wantsPageSwipe() notice the slide, but the pager itself never takes it over.
+                wantsPageSwipe(event);
+                return false;
+            }
             if (editorGestureLocked || controlGestureLocked || !wantsPageSwipe(event)) return false;
             paging = true;
             movePage(event);
@@ -2527,7 +2585,8 @@ final class TileGrid extends ViewGroup {
         @Override public boolean onTouchEvent(MotionEvent event) {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_MOVE -> {
-                    if (!paging && !editorGestureLocked && !controlGestureLocked && wantsPageSwipe(event)) {
+                    if (!paging && !editorGestureLocked && !controlGestureLocked && ringerSource == null
+                            && wantsPageSwipe(event)) {
                         paging = true;
                     }
                     if (paging) movePage(event);
