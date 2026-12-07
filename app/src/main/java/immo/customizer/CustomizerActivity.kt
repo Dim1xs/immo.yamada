@@ -50,6 +50,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import immo.controlcentre.PanelSettings
@@ -428,7 +430,7 @@ open class CustomizerActivity : WidgetActivity() {
                     },
                     actions = {
                         if (tab == DashboardTab.HOME) {
-                            RestartMenu(colors, toolbarTouch.holdPager())
+                            RestartMenu(colors, toolbarTouch.holdPager(), dockSpace)
                         }
                     },
                     contentModifier = when {
@@ -622,7 +624,7 @@ open class CustomizerActivity : WidgetActivity() {
     }
 
     @Composable
-    private fun RestartMenu(colors: SettingsColors, modifier: Modifier) {
+    private fun RestartMenu(colors: SettingsColors, modifier: Modifier, dockSpace: Dp) {
         var show by remember { mutableStateOf(false) }
         var target by rememberSaveable { mutableStateOf<Restart?>(null) }
         var pendingTarget by remember { mutableStateOf<Restart?>(null) }
@@ -666,6 +668,10 @@ open class CustomizerActivity : WidgetActivity() {
             backgroundColor = if (backdrop == null) DialogDefaults.backgroundColor() else Color.Transparent,
             materialStroke = backdrop != null,
             renderInRootScaffold = false,
+            outsideMargin = DpSize(
+                DialogDefaults.outsideMargin.width,
+                DialogDefaults.outsideMargin.height + dockSpace,
+            ),
             onDismissRequest = { confirm = false },
             onDismissFinished = {
                 if (confirmed && selected != null) restart(selected)
