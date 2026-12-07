@@ -2,6 +2,7 @@ package immo.customizer
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -10,10 +11,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -30,7 +32,6 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import kotlinx.coroutines.CompletableDeferred
 import kotlin.math.roundToInt
 
@@ -51,20 +52,21 @@ internal class ModulePageMotion(val anchor: ModuleCardFrame?, opening: Boolean) 
             withFrameNanos { }
         }
         val target = if (open) 1f else 0f
-        val baseDuration = if (anchor == null) {
-            if (open) 280 else 240
-        } else {
-            if (open) 450 else 500
-        }
         val remaining = kotlin.math.abs(target - progress)
         if (remaining < .001f) return
-        val duration = (baseDuration * remaining).roundToInt().coerceAtLeast(80)
-        animation.animateTo(target, tween(duration, easing = if (open) openEasing else closeEasing))
+        val spec = if (open && anchor != null) {
+            spring(dampingRatio = 1f, stiffness = 240f, visibilityThreshold = .001f)
+        } else {
+            val baseDuration = if (anchor != null) 500 else if (open) 280 else 240
+            val duration = (baseDuration * remaining).roundToInt().coerceAtLeast(80)
+            tween(duration, easing = if (open) openEasing else closeEasing)
+        }
+        animation.animateTo(target, spec)
     }
 
     companion object {
         private val openEasing = CubicBezierEasing(.30f, 0f, .30f, 1f)
-        private val closeEasing = CubicBezierEasing(.30f, .12f, .25f, 1f)
+        private val closeEasing = CubicBezierEasing(.34f, 0f, .22f, 1f)
     }
 }
 
@@ -138,21 +140,18 @@ internal fun Modifier.modulePageMotion(
                 lerp(anchor.left, 0f, t), lerp(anchor.top, 0f, t),
                 lerp(anchor.right, size.width, t), lerp(anchor.bottom, size.height, t),
             )
-            val shape = SquircleShape(22.dp * (1f - t))
-            val outline = shape.createOutline(bounds.size, layoutDirection, this)
+            val cornerGrowth = smoothStep((t / .27f).coerceIn(0f, 1f))
+            val cornerFlattening = smoothStep(((t - .76f) / .24f).coerceIn(0f, 1f))
+            val cornerRadius = lerp(18.dp.toPx(), 42.dp.toPx(), cornerGrowth) * (1f - cornerFlattening)
+            val radius = minOf(cornerRadius, bounds.width / 2f, bounds.height / 2f)
             path.apply {
                 rewind()
-                when (outline) {
-                    is Outline.Generic -> addPath(outline.path)
-                    is Outline.Rounded -> addRoundRect(outline.roundRect)
-                    is Outline.Rectangle -> addRect(outline.rect)
-                }
-                translate(bounds.topLeft)
+                addRoundRect(RoundRect(bounds, CornerRadius(radius)))
             }
             clipPath(path) {
                 val image = frame.image?.takeIf { !it.isReleased && it.size.width > 0 && it.size.height > 0 }
                 val reveal = ((t - .06f) / .60f).coerceIn(0f, 1f)
-                val revealPage = reveal * reveal * (3f - 2f * reveal)
+                val revealPage = smoothStep(reveal)
                 val shellAlpha = if (image == null) (t / .22f).coerceAtMost(1f) else 1f
                 drawRect(lerp(cardColor, pageColor, (t / .75f).coerceAtMost(1f)).copy(alpha = shellAlpha))
                 if (image != null && revealPage < 1f) {
@@ -181,3 +180,5 @@ internal fun Modifier.modulePageMotion(
         }
     }
 }
+
+private fun smoothStep(t: Float): Float = t * t * (3f - 2f * t)
