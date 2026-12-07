@@ -1,6 +1,7 @@
 package immo.controlcentre;
 
 import android.content.Context;
+import android.database.ContentObserver;
 import android.animation.ValueAnimator;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -11,6 +12,9 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.SystemClock;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -53,6 +57,7 @@ final class TileGrid extends ViewGroup {
     private static final int FOLDER_PREVIEW_COUNT = 7;
     private static final int FOLDER_FALLBACK_COLOR = 0xa632353c;
     private static final int FOLDER_CAPACITY = 8;
+    private static final String SYSTEM_STROKE = "system_material_stroke_enable";
     private static final long EDGE_PAGE_DELAY_MS = 420;
     private static final float HOVER_KEEP_RADIUS = .58f;
     private final Map<String, TileView> tiles = new LinkedHashMap<>();
@@ -130,6 +135,32 @@ final class TileGrid extends ViewGroup {
     private FolderPanel openFolder;
     private boolean wideFolders;
     private boolean whiteWideTiles;
+    private boolean folderStrokeEnabled = true;
+    private final ContentObserver folderStrokeObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+        @Override public void onChange(boolean selfChange) { updateFolderStrokeSetting(); }
+    };
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        getContext().getContentResolver().registerContentObserver(
+                Settings.System.getUriFor(SYSTEM_STROKE), false, folderStrokeObserver);
+        updateFolderStrokeSetting();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        getContext().getContentResolver().unregisterContentObserver(folderStrokeObserver);
+        super.onDetachedFromWindow();
+    }
+
+    private void updateFolderStrokeSetting() {
+        // Match ColorOS QSPersonalityRepository: the stroke is enabled only for value 1.
+        folderStrokeEnabled = Settings.System.getInt(getContext().getContentResolver(), SYSTEM_STROKE, 0) == 1;
+        for (TileView member : tiles.values()) {
+            if (member.nativeView instanceof FolderPreview preview) preview.invalidate();
+            if (member.inFolderPanel) member.material.invalidate();
+        }
+        if (openFolder != null && openFolder.preview != null) openFolder.preview.applyTileStrokes();
+    }
 
     void setWhiteWideTiles(boolean enabled) {
         if (whiteWideTiles == enabled) return;
@@ -2128,6 +2159,7 @@ final class TileGrid extends ViewGroup {
 
         @Override protected void dispatchDraw(Canvas canvas) {
             int width = getWidth(), height = getHeight();
+            applyTileStrokes();
             if (surface == null) {
                 paint.setColor(FOLDER_FALLBACK_COLOR);
                 paint.setAlpha(Math.round((FOLDER_FALLBACK_COLOR >>> 24) * creationProgress));
@@ -2146,6 +2178,13 @@ final class TileGrid extends ViewGroup {
                 canvas.translate(miniBounds.centerX() - size, miniBounds.centerY() - size);
                 member.drawIcon(canvas, size * 2, size * 2, true, member.state.state() == 2);
                 canvas.restoreToCount(save);
+            }
+        }
+
+        private void applyTileStrokes() {
+            if (surface != null) nativeTile.applyFolderStroke(surface, folderStrokeEnabled);
+            for (Thumbnail thumbnail : thumbnails.values()) {
+                thumbnail.tile().applyFolderStroke(thumbnail.view(), folderStrokeEnabled);
             }
         }
     }
@@ -2940,6 +2979,10 @@ final class TileGrid extends ViewGroup {
                     if (nativeView == null) drawFallback(canvas);
                 }
                 @Override protected void dispatchDraw(Canvas canvas) {
+                    if (inFolderPanel && source instanceof NativeTile tile) {
+                        for (View renderer : renderers) tile.applyFolderStroke(renderer, folderStrokeEnabled);
+                        tile.applyFolderStroke(compactSurface, folderStrokeEnabled);
+                    }
                     float white = whiteWideAmount();
                     if (white <= 0) {
                         super.dispatchDraw(canvas);

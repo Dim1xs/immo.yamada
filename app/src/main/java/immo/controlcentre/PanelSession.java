@@ -208,7 +208,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         api.mountRight.setInt(mountParams, 0);
         api.mountTop.setInt(mountParams, 0);
         settingsListener = (preferences, key) -> {
-            if (key == null || PanelSettings.ENABLED.equals(key) || PanelSettings.CASCADE.equals(key)
+            if (key == null || PanelSettings.ENABLED.equals(key) || PanelSettings.MODULE_ENABLED.equals(key)
+                    || PanelSettings.CASCADE.equals(key)
                     || PanelSettings.APPEARANCE.equals(key) || PanelSettings.WIDE_FOLDERS.equals(key)
                     || PanelSettings.WHITE_WIDE_TILES.equals(key)) {
                 root.post(applySettings);
@@ -223,7 +224,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private void loadSetting() {
         if (closed) return;
         try {
-            enabled = settings.getBoolean(PanelSettings.ENABLED, false);
+            enabled = PanelSettings.moduleEnabled(settings) && settings.getBoolean(PanelSettings.ENABLED, false);
             openingCascade = Math.max(0, Math.min(200, settings.getInt(PanelSettings.CASCADE, 100))) / 100f;
             grid.setAppearance(PanelSettings.readAppearance(settings));
             grid.setWideFolders(settings.getBoolean(PanelSettings.WIDE_FOLDERS, false));

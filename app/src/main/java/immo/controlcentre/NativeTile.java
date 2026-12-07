@@ -36,6 +36,7 @@ final class NativeTile implements TileSource {
         final Method tileIcon, iconImage, clickExpandable, expandableView;
         final SquareMaterial squareMaterial;
         final NativeOutline outline;
+        final FolderTileStroke folderStroke;
         final Object expandableFactory;
         final Object spans;
         final Field label, importantLabel, secondary, stateDescription, vendorDescription, state, icon, iconSupplier;
@@ -119,6 +120,7 @@ final class NativeTile implements TileSource {
             }
             ringer = threeStage;
             outline = NativeOutline.resolve(loader, base);
+            folderStroke = FolderTileStroke.resolve(loader);
             squareMaterial = SquareMaterial.resolve(loader, base);
             init = base.getMethod("init", tile);
             setStateImmediately = base.getMethod("setStateImmediately", tileState);
@@ -335,7 +337,7 @@ final class NativeTile implements TileSource {
             }
             Float smoothness = stock == null ? null : (Float) weight.invoke(stock, target);
             if (circular) smoothness = null;
-            else if (smoothness == null || smooth && smoothness <= 0) smoothness = 3f;
+            else if (smooth || smoothness == null) smoothness = 3f;
             Object custom = rounded.newInstance(requested, smoothness);
             set(target, custom);
             overrides.put(target, new Override(stock, custom, requested, circular));
@@ -497,6 +499,15 @@ final class NativeTile implements TileSource {
             return api.outline.apply(shape, capsule ? half : requested, fallback, square, capsule, false);
         } catch (ReflectiveOperationException | RuntimeException unavailable) {
             return requested < 0 ? fallback : requested;
+        }
+    }
+
+    void applyFolderStroke(View renderer, boolean enabled) {
+        if (renderer == null || api.outline == null || api.folderStroke == null) return;
+        try {
+            api.folderStroke.apply((Drawable) api.outline.transition.invoke(renderer), enabled);
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            Log.d(ControlCentreModule.TAG, "Folder tile material unavailable", unavailable);
         }
     }
 

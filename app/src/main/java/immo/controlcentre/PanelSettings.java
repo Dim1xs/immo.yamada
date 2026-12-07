@@ -15,6 +15,7 @@ import java.util.List;
 
 public final class PanelSettings {
     public static final String PREFERENCES = "panel_settings";
+    public static final String MODULE_ENABLED = "module_enabled";
     static final String ENABLED = "enabled";
     static final String CASCADE = "opening_cascade";
     private static final int DEFAULT_CASCADE = 100;
@@ -99,6 +100,20 @@ public final class PanelSettings {
     private static SharedPreferences local(Context context) {
         return context.createDeviceProtectedStorageContext()
                 .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
+    }
+
+    public static boolean moduleConfigured(Context context) {
+        return moduleEnabled(local(context));
+    }
+
+    public static boolean moduleEnabled(SharedPreferences preferences) {
+        return preferences.getBoolean(MODULE_ENABLED, true);
+    }
+
+    public static boolean setModuleConfigured(Context context, boolean enabled) {
+        if (!local(context).edit().putBoolean(MODULE_ENABLED, enabled).commit()) return false;
+        publishLater(context, true);
+        return true;
     }
 
     public static boolean configured(Context context) {
@@ -214,16 +229,19 @@ public final class PanelSettings {
         try {
             SharedPreferences preferences = connected.getRemotePreferences(PREFERENCES);
             boolean enabled = configured(context);
+            boolean moduleEnabled = moduleConfigured(context);
             int cascade = configuredCascade(context);
             boolean wideFolders = configuredWideFolders(context);
             boolean whiteWideTiles = configuredWhiteWideTiles(context);
             String appearance = local(context).getString(APPEARANCE, "");
             if (!preferences.contains(ENABLED) || preferences.getBoolean(ENABLED, false) != enabled
+                    || moduleEnabled(preferences) != moduleEnabled
                     || preferences.getInt(CASCADE, DEFAULT_CASCADE) != cascade
                     || !appearance.equals(preferences.getString(APPEARANCE, ""))
                     || preferences.getBoolean(WIDE_FOLDERS, false) != wideFolders
                     || preferences.getBoolean(WHITE_WIDE_TILES, false) != whiteWideTiles) {
-                if (!preferences.edit().putBoolean(ENABLED, enabled).putInt(CASCADE, cascade)
+                if (!preferences.edit().putBoolean(ENABLED, enabled)
+                        .putBoolean(MODULE_ENABLED, moduleEnabled).putInt(CASCADE, cascade)
                         .putString(APPEARANCE, appearance).putBoolean(WIDE_FOLDERS, wideFolders)
                         .putBoolean(WHITE_WIDE_TILES, whiteWideTiles).commit()) {
                     Log.w(ControlCentreModule.TAG, "Unable to publish grid settings to LSPosed");

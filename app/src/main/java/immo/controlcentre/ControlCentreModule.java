@@ -26,6 +26,8 @@ public final class ControlCentreModule extends XposedModule {
     private ClassLoader panelLoader;
     private volatile boolean retiring;
 
+    public ClassLoader panelClassLoader() { return panelLoader; }
+
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
         process = param.getProcessName();
     }
