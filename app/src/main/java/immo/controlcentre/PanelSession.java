@@ -209,7 +209,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         api.mountTop.setInt(mountParams, 0);
         settingsListener = (preferences, key) -> {
             if (key == null || PanelSettings.ENABLED.equals(key) || PanelSettings.CASCADE.equals(key)
-                    || PanelSettings.APPEARANCE.equals(key) || PanelSettings.WIDE_FOLDERS.equals(key)) {
+                    || PanelSettings.APPEARANCE.equals(key) || PanelSettings.WIDE_FOLDERS.equals(key)
+                    || PanelSettings.WHITE_WIDE_TILES.equals(key)) {
                 root.post(applySettings);
             }
         };
@@ -226,6 +227,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             openingCascade = Math.max(0, Math.min(200, settings.getInt(PanelSettings.CASCADE, 100))) / 100f;
             grid.setAppearance(PanelSettings.readAppearance(settings));
             grid.setWideFolders(settings.getBoolean(PanelSettings.WIDE_FOLDERS, false));
+            grid.setWhiteWideTiles(settings.getBoolean(PanelSettings.WHITE_WIDE_TILES, false));
         } catch (RuntimeException error) {
             Log.w(ControlCentreModule.TAG, "Unable to read the grid setting", error);
         }
@@ -389,9 +391,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         return owner == controller && active && enabled;
     }
 
-    View dialogAnchor(View stock, String spec) {
+    View dialogAnchor(View stock, String spec, boolean opening) {
         if (!active || !enabled || !root.isShown() || stock.getRootView() != root.getRootView()) return null;
-        return grid.dialogAnchor(spec);
+        return grid.dialogAnchor(spec, opening);
     }
 
     Object controller() { return controller; }

@@ -52,6 +52,7 @@ internal object WidgetSettings {
         val app: String = "",
         val iconScale: Int = ICON_SCALE_DEFAULT,
         val monochromeIcon: Boolean = false,
+        val shortcutLogoOnly: Boolean = false,
     )
 
     @Volatile private var service: XposedService? = null
@@ -134,6 +135,7 @@ internal object WidgetSettings {
                 app = prefs.getString("shortcut_app", "").orEmpty(),
                 iconScale = prefs.getInt("shortcut_scale", ICON_SCALE_DEFAULT).coerceIn(ICON_SCALE_MIN, ICON_SCALE_MAX),
                 monochromeIcon = prefs.getBoolean("shortcut_mono", false),
+                shortcutLogoOnly = prefs.getBoolean("shortcut_logo_only", false),
             )
         }
     }
@@ -252,6 +254,9 @@ internal object WidgetSettings {
                 if (previous.app != state.app) editor.putString("shortcut_app", state.app)
                 if (previous.iconScale != state.iconScale) editor.putInt("shortcut_scale", state.iconScale)
                 if (previous.monochromeIcon != state.monochromeIcon) editor.putBoolean("shortcut_mono", state.monochromeIcon)
+                if (previous.shortcutLogoOnly != state.shortcutLogoOnly) {
+                    editor.putBoolean("shortcut_logo_only", state.shortcutLogoOnly)
+                }
             }
         }
         return editor.commit()

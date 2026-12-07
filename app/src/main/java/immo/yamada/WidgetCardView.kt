@@ -2,6 +2,7 @@ package immo.yamada
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -48,6 +49,7 @@ internal class WidgetCardView(
     private var photoJob: Job? = null
     private val photoScope by lazy { CoroutineScope(Dispatchers.Main.immediate) }
     private var renderedApp: String? = null
+    private var renderedLogoOnly = false
     private val monochrome by lazy { ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) }) }
     private var backgroundMode = WidgetBackground.NONE
     private var backgroundAttempts = 0
@@ -122,10 +124,17 @@ internal class WidgetCardView(
                 renderPhoto(state.collagePng, state.fullImageAlpha)
             }
             WidgetKind.APP_SHORTCUT -> {
-                if (state.app != renderedApp) {
+                if (state.app != renderedApp || state.shortcutLogoOnly != renderedLogoOnly) {
                     renderedApp = state.app
+                    renderedLogoOnly = state.shortcutLogoOnly
                     val (appName, icon) = WidgetLaunch.appearance(context, state.app)
-                    image?.setImageDrawable(icon)
+                    val logo = if (renderedLogoOnly && icon is AdaptiveIconDrawable) {
+                        // Keep the launcher foreground's safe zone after dropping the adaptive background.
+                        val inset = AdaptiveIconDrawable.getExtraInsetFraction()
+                        val padding = inset / (1f + 2f * inset)
+                        android.graphics.drawable.InsetDrawable(icon.foreground.mutate(), padding)
+                    } else icon
+                    image?.setImageDrawable(logo)
                     contentDescription = "$label · $appName"
                 }
                 image?.let { view ->

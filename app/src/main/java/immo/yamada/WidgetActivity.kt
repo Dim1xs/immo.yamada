@@ -447,7 +447,8 @@ private fun WidgetEditor(
                     if (!state.photoGrayscale && !state.photoColorReady && state.photoPng.isNotEmpty()) {
                         Text(stringResource(R.string.photo_pick_color_source), fontSize = 14.sp)
                     }
-                    PhotoBackgroundToggle(state.photoRemoveBackground, enabled = !draft.busy, onChange = onRemovePhotoBackground)
+                    WidgetOptionToggle(stringResource(R.string.remove_photo_background),
+                        state.photoRemoveBackground, enabled = !draft.busy, onChange = onRemovePhotoBackground)
                     PercentageSlider(
                         stringResource(R.string.photo_scale, photoScale),
                         photoScale, WidgetSettings.PHOTO_SCALE_MIN..WidgetSettings.PHOTO_SCALE_MAX,
@@ -465,6 +466,9 @@ private fun WidgetEditor(
                 }
                 WidgetKind.APP_SHORTCUT -> {
                     WidgetAppPicker(state.app) { onChange(state.copy(app = it)) }
+                    WidgetOptionToggle(stringResource(R.string.shortcut_logo_only), state.shortcutLogoOnly) {
+                        onChange(draft.settings.copy(shortcutLogoOnly = it))
+                    }
                     SegmentButton(
                         items = listOf(stringResource(R.string.icon_color), stringResource(R.string.icon_monochrome)),
                         selectedIndex = if (state.monochromeIcon) 1 else 0,

@@ -12,13 +12,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,9 +33,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import immo.controlcentre.PanelSettings
@@ -227,17 +230,21 @@ open class CustomizerActivity : ComponentActivity() {
         BackHandler(enabled = pages.size > 1, onBack = ::back)
         AnimatedContent(
             targetState = current,
+            modifier = Modifier.fillMaxSize().clipToBounds(),
             transitionSpec = {
                 val direction = if (initialState in pages) 1 else -1
-                (fadeIn(tween(105), initialAlpha = .94f) +
-                    slideInHorizontally(tween(150)) { direction * it / 20 }) togetherWith
-                    (fadeOut(tween(90)) + slideOutHorizontally(tween(150)) { -direction * it / 28 })
+                val duration = 235
+                val motion = tween<IntOffset>(duration, easing = FastOutSlowInEasing)
+                val enter = slideInHorizontally(motion) { direction * it / 12 } +
+                    fadeIn(tween(duration, easing = FastOutSlowInEasing), initialAlpha = .15f)
+                (enter togetherWith
+                    slideOutHorizontally(motion) { -direction * it / 20 }).using(null)
             },
             label = "settings pages",
         ) { visible ->
             stateHolder.SaveableStateProvider(visible.name) {
                 PageContent(colors, visible, active = visible == current, openPage = { next ->
-                    if (next != pages.last()) pages = ArrayList(pages + next)
+                    if (visible == pages.last() && next != visible) pages = ArrayList(pages + next)
                 }, onBack = ::back)
             }
         }
@@ -289,6 +296,7 @@ open class CustomizerActivity : ComponentActivity() {
                 Page.GRID -> {
                     var cascade by rememberSaveable { mutableIntStateOf(PanelSettings.configuredCascade(this@CustomizerActivity)) }
                     var wideFolders by rememberSaveable { mutableStateOf(PanelSettings.configuredWideFolders(this@CustomizerActivity)) }
+                    var whiteWideTiles by rememberSaveable { mutableStateOf(PanelSettings.configuredWhiteWideTiles(this@CustomizerActivity)) }
                     SettingsGroup(colors) {
                         SettingsToggle(
                             stringResource(R.string.enable_grid), stringResource(R.string.enable_grid_help), gridEnabled,
@@ -309,6 +317,14 @@ open class CustomizerActivity : ComponentActivity() {
                             wideFolders = checked
                             saveSetting({ PanelSettings.setWideFolders(applicationContext, checked) }) {
                                 if (wideFolders == checked) wideFolders = PanelSettings.configuredWideFolders(applicationContext)
+                            }
+                        }
+                        SettingsDivider(colors)
+                        SettingsToggle(stringResource(R.string.grid_white_wide_tiles),
+                            stringResource(R.string.grid_white_wide_tiles_help), whiteWideTiles) { checked ->
+                            whiteWideTiles = checked
+                            saveSetting({ PanelSettings.setWhiteWideTiles(applicationContext, checked) }) {
+                                if (whiteWideTiles == checked) whiteWideTiles = PanelSettings.configuredWhiteWideTiles(applicationContext)
                             }
                         }
                     }

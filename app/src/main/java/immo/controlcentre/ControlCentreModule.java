@@ -158,12 +158,12 @@ public final class ControlCentreModule extends XposedModule {
                     loader.loadClass("kotlin.jvm.functions.Function0"), callback);
             Method close = animator.getMethod("hideDetailToView", View.class, String.class, int.class);
             hooks.add(hook(open).intercept(chain -> {
-                View anchor = visibleTileAnchor(chain.getArg(0));
+                View anchor = visibleTileAnchor(chain.getArg(0), true);
                 if (anchor == null) return chain.proceed();
                 return chain.proceed(new Object[]{anchor, chain.getArg(1), chain.getArg(2), chain.getArg(3)});
             }));
             hooks.add(hook(close).intercept(chain -> {
-                View anchor = visibleTileAnchor(chain.getArg(0));
+                View anchor = visibleTileAnchor(chain.getArg(0), false);
                 if (anchor == null) return chain.proceed();
                 return chain.proceed(new Object[]{anchor, chain.getArg(1), chain.getArg(2)});
             }));
@@ -172,10 +172,10 @@ public final class ControlCentreModule extends XposedModule {
         }
     }
 
-    private View visibleTileAnchor(Object source) {
+    private View visibleTileAnchor(Object source, boolean opening) {
         if (!(source instanceof View stock) || !(stock.getTag() instanceof String spec)) return null;
         for (PanelSession session : sessions.values()) {
-            View anchor = session.dialogAnchor(stock, spec);
+            View anchor = session.dialogAnchor(stock, spec, opening);
             if (anchor != null && anchor != stock) return anchor;
         }
         return null;

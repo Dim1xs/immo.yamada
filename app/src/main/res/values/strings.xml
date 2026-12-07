@@ -70,4 +70,7 @@
     <string name="collage_pick_color_source">Add the original photo again to recover color in older images.</string>
     <string name="grid_wide_folders">Wide tiles in folders</string>
     <string name="grid_wide_folders_help">Show 2×1 tiles in two columns when a folder opens</string>
+    <string name="grid_white_wide_tiles">White active tiles</string>
+    <string name="grid_white_wide_tiles_help">Fill the entire 2×1 tile when it\'s on</string>
+    <string name="shortcut_logo_only">App logo only</string>
 </resources>

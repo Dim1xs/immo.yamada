@@ -2,9 +2,9 @@ package immo.customizer
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -50,6 +51,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import immo.yamada.R
@@ -84,11 +86,15 @@ internal fun YamadaDashboard(colors: SettingsColors, active: Boolean, screen: @C
     Box(Modifier.fillMaxSize().background(colors.canvas)) {
         AnimatedContent(
             targetState = selected,
-            modifier = Modifier.fillMaxSize().layerBackdrop(backdrop),
+            modifier = Modifier.fillMaxSize().clipToBounds().layerBackdrop(backdrop),
             transitionSpec = {
                 val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                (fadeIn(tween(100), initialAlpha = .9f) + slideInHorizontally(tween(150)) { direction * it / 18 }) togetherWith
-                    (fadeOut(tween(90)) + slideOutHorizontally(tween(150)) { -direction * it / 24 })
+                val duration = 210
+                val motion = tween<IntOffset>(duration, easing = FastOutSlowInEasing)
+                val enter = slideInHorizontally(motion) { direction * it / 16 } +
+                    fadeIn(tween(duration, easing = FastOutSlowInEasing), initialAlpha = .15f)
+                (enter togetherWith
+                    slideOutHorizontally(motion) { -direction * it / 24 }).using(null)
             },
             label = "dashboard tabs",
         ) { tab ->

@@ -12,6 +12,7 @@ import android.text.TextUtils;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
+import android.view.ViewGroup;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -243,7 +244,7 @@ final class NativeTile implements TileSource {
     private final Map<View, MediaMaterial> squareMaterials = new IdentityHashMap<>();
 
     static final class NativeOutline {
-        private record Override(Object stock, Object custom, float radius) {}
+        private record Override(Object stock, Object custom, float radius, boolean circular) {}
 
         private final Method transition, backgroundView, getPath, setPath, invalidatePath, radius, weight;
         private final Method mediaCornerParams;
@@ -302,6 +303,12 @@ final class NativeTile implements TileSource {
 
         float apply(Object drawable, float requested, float fallback, boolean square)
                 throws ReflectiveOperationException {
+            return apply(drawable, requested, fallback, square, false, false);
+        }
+
+        private float apply(Object drawable, float requested, float fallback, boolean square, boolean circular,
+                            boolean smooth)
+                throws ReflectiveOperationException {
             if (!(drawable instanceof Drawable target)) return fallback;
             Object current = getPath.invoke(target);
             Override saved = overrides.get(target);
@@ -322,14 +329,16 @@ final class NativeTile implements TileSource {
                 else if (stock != null && synchronizedPaths.get(target) != stock) synchronize(target, stock);
                 return stock == null ? fallback : (float) radius.invoke(stock, target);
             }
-            if (saved != null && saved.custom() == current && Math.abs(saved.radius() - requested) < .1f) {
+            if (saved != null && saved.custom() == current && saved.circular() == circular
+                    && Math.abs(saved.radius() - requested) < .1f) {
                 return requested;
             }
             Float smoothness = stock == null ? null : (Float) weight.invoke(stock, target);
-            if (smoothness == null) smoothness = 3f;
+            if (circular) smoothness = null;
+            else if (smoothness == null || smooth && smoothness <= 0) smoothness = 3f;
             Object custom = rounded.newInstance(requested, smoothness);
             set(target, custom);
-            overrides.put(target, new Override(stock, custom, requested));
+            overrides.put(target, new Override(stock, custom, requested, circular));
             return requested;
         }
 
@@ -418,7 +427,55 @@ final class NativeTile implements TileSource {
         }
     }
 
+    View createCompactSurface() {
+        if (api.outline == null) return null;
+        View renderer = createView(TileLayout.Span.SMALL);
+        if (renderer == null) return null;
+        try {
+            View icon = resizeBadge(renderer);
+            if (icon != null) icon.setVisibility(View.INVISIBLE);
+            renderer.setClickable(false);
+            renderer.setLongClickable(false);
+            renderer.setFocusable(false);
+            renderer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            return renderer;
+        } catch (RuntimeException unavailable) {
+            releaseView(renderer);
+            return null;
+        }
+    }
+
+    void layoutCompactSurface(View renderer, int width, int height, float radius) {
+        try {
+            View background = (View) api.outline.backgroundView.invoke(renderer);
+            if (background.getWidth() != width || background.getHeight() != height) {
+                background.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+            }
+            int left = 0, top = 0;
+            for (var parent = background.getParent(); parent instanceof ViewGroup group && group != renderer;
+                 parent = group.getParent()) {
+                left -= group.getLeft();
+                top -= group.getTop();
+                group.setClipChildren(false);
+                group.setClipToPadding(false);
+            }
+            background.layout(left, top, left + width, top + height);
+            Drawable shape = (Drawable) api.outline.transition.invoke(renderer);
+            shape.setBounds(0, 0, width, height);
+            float maximum = Math.min(width, height) / 2f;
+            float clamped = Math.min(radius, maximum);
+            api.outline.apply(shape, clamped, clamped, false, clamped >= maximum, true);
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            Log.d(ControlCentreModule.TAG, "Unable to lay out the compact tile material", unavailable);
+        }
+    }
+
     float cornerRadius(View renderer, float requested, float fallback, boolean square) {
+        return cornerRadius(renderer, requested, fallback, square, -1);
+    }
+
+    float cornerRadius(View renderer, float requested, float fallback, boolean square, float wideFraction) {
         if (api.outline == null) return requested < 0 ? fallback : requested;
         try {
             Drawable shape = (Drawable) api.outline.transition.invoke(renderer);
@@ -429,7 +486,15 @@ final class NativeTile implements TileSource {
                 }
                 if (square) fallback = updateSquareMaterial(renderer, fallback);
             }
-            return api.outline.apply(shape, requested, fallback, square);
+            float half = Math.min(shape.getBounds().width(), shape.getBounds().height()) / 2f;
+            if (wideFraction >= 0 && half > 0) {
+                // Stock tiles can inset their material inside the renderer, especially in folders.
+                // Resolve the slider against the drawable itself, not the enclosing tile.
+                return api.outline.apply(shape, half * wideFraction, fallback, false, wideFraction >= 1, true);
+            }
+            boolean capsule = !square && shape.getBounds().width() > shape.getBounds().height()
+                    && half > 0 && requested >= half;
+            return api.outline.apply(shape, capsule ? half : requested, fallback, square, capsule, false);
         } catch (ReflectiveOperationException | RuntimeException unavailable) {
             return requested < 0 ? fallback : requested;
         }

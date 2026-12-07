@@ -70,4 +70,7 @@
     <string name="collage_pick_color_source">Добавьте исходное фото заново, чтобы вернуть цвет старым изображениям.</string>
     <string name="grid_wide_folders">Широкие плитки в папках</string>
     <string name="grid_wide_folders_help">При раскрытии плитки 2×1 располагаются в два столбца</string>
+    <string name="grid_white_wide_tiles">Белые активные плитки</string>
+    <string name="grid_white_wide_tiles_help">Заполнять белым всю плитку 2×1, когда она включена</string>
+    <string name="shortcut_logo_only">Только логотип приложения</string>
 </resources>
