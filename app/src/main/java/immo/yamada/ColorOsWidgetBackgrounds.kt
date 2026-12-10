@@ -14,6 +14,7 @@ import android.util.Log
 import android.view.View
 import immo.controlcentre.ControlCentreModule
 import io.github.libxposed.api.XposedModule
+import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.WeakHashMap
 
@@ -95,8 +96,15 @@ internal class ColorOsWidgetBackgrounds(
     }
 
     fun create(view: View, mode: WidgetBackground, colorId: Int, isAod: Boolean): Drawable? {
-        val material = cardMaterial(view, mode, colorId, isAod)
-        val flatTint = material is ColorDrawable && (mode == WidgetBackground.BLUR || Color.alpha(material.color) < 255)
+        val stock = cardMaterial(view, mode, colorId, isAod)
+        val material = stock?.drawable
+        // A ColorOS 17 stock material can be applied as a view render effect, in which case the card
+        // engine returns a transparent ColorDrawable by design. Keep it: it owns the glass tint,
+        // the blur and the contour glow, so neither the flat-tint check nor the window blur may
+        // replace it.
+        val viewEffect = stock?.usesViewEffect == true
+        val flatTint = !viewEffect && material is ColorDrawable &&
+            (mode == WidgetBackground.BLUR || Color.alpha(material.color) < 255)
         if (!isAod && (material == null || flatTint)) {
             val nativeBlur = runCatching { windowBlur?.create(view) }.getOrElse {
                 if (!loggedWindowError) {
@@ -116,7 +124,7 @@ internal class ColorOsWidgetBackgrounds(
         return material
     }
 
-    private fun cardMaterial(view: View, mode: WidgetBackground, colorId: Int, isAod: Boolean): Drawable? {
+    private fun cardMaterial(view: View, mode: WidgetBackground, colorId: Int, isAod: Boolean): Engine.Stock? {
         return runCatching {
             val client = getClient.invoke(null)
             val worker = delegator.get(client)?.let { service.get(it) } ?: return null
@@ -125,9 +133,15 @@ internal class ColorOsWidgetBackgrounds(
                 engines[loader] = null
                 engines[loader] = Engine(loader, module)
             }
-            val drawable = engines[loader]?.background(view, colorId, isAod, mode == WidgetBackground.BLUR)
-            if (drawable != null) Log.d(TAG, "$mode card background: ${drawable.javaClass.simpleName} (colorId=$colorId)")
-            drawable
+            val stock = engines[loader]?.background(view, colorId, isAod, mode == WidgetBackground.BLUR)
+            if (stock != null) {
+                Log.d(
+                    TAG,
+                    "$mode card background: ${stock.drawable.javaClass.simpleName} " +
+                        "(colorId=$colorId, viewEffect=${stock.usesViewEffect})",
+                )
+            }
+            stock
         }.getOrElse {
             if (!loggedSetupError) {
                 loggedSetupError = true
@@ -141,9 +155,40 @@ internal class ColorOsWidgetBackgrounds(
         private val integer = Int::class.javaPrimitiveType!!
         private val boolean = Boolean::class.javaPrimitiveType!!
         private val float = Float::class.javaPrimitiveType!!
-        private val getEffect = Class.forName("a.a.a.v110017.Ro0", false, loader).getMethod("c", integer)
-        private val getBackground = Class.forName("a.a.a.v110017.MG", false, loader)
-            .getMethod("b", View::class.java, float, boolean)
+
+        /**
+         * ColorOS 17 anchors stock card materials on the unobfuscated
+         * `com.oplus.uxicon.colormaster.core.ColorMasterImpl`, so the effect helpers can be resolved
+         * without hardcoding the obfuscated `card.apk` class names.
+         */
+        private val colorMaster = runCatching {
+            Class.forName("com.oplus.uxicon.colormaster.core.ColorMasterImpl", false, loader)
+        }.getOrNull()
+        private val colorMasterGet = colorMaster?.let { runCatching { it.getMethod("b", integer) }.getOrNull() }
+        private val colorMasterConfig = colorMasterGet?.returnType
+        private val colorMasterReady = colorMasterConfig?.let { runCatching { it.getMethod("e") }.getOrNull() }
+        private val colorMasterMode = colorMasterConfig?.let { runCatching { it.getMethod("b") }.getOrNull() }
+        private val colorMasterHelpers = colorMasterConfig?.let { config ->
+            // mode 1 -> o (MaterialEffectHelper: glass + contour glow)
+            // mode 2 -> n (SingleClockEffectHelper)
+            // mode 3 -> m (SingleWallpaperEffectHelper)
+            // mode 4 -> l (InverseColorEffectHelper: inverse glass + contour glow)
+            // other  -> p (NoneEffectHelper)
+            listOf("l", "m", "n", "o", "p").map { name ->
+                runCatching { config.getDeclaredField(name).apply { isAccessible = true } }.getOrNull()
+            }.takeIf { fields -> fields.all { it != null } }?.map { it!! }
+        }
+        private val colorMasterBackgrounds = mutableMapOf<Class<*>, Method?>()
+        private val colorMasterCrossBlur = mutableMapOf<Class<*>, Field?>()
+        private var loggedColorMaster = false
+
+        private val getEffect = runCatching {
+            Class.forName("a.a.a.v110017.Ro0", false, loader).getMethod("c", integer)
+        }.getOrNull()
+        private val getBackground = runCatching {
+            Class.forName("a.a.a.v110017.MG", false, loader)
+                .getMethod("b", View::class.java, float, boolean)
+        }.getOrNull()
         private val disableStroke = ThreadLocal<Boolean>()
         private val strokeHookInstalled = runCatching {
             val strokeEnabled = Class.forName("a.a.a.v110017.vT", false, loader)
@@ -157,16 +202,80 @@ internal class ColorOsWidgetBackgrounds(
             module.deoptimize(material.getDeclaredMethod("f", colorState, boolean))
         }.onFailure { Log.w(TAG, "Could not resolve unoutlined ColorOS cards", it) }.isSuccess
 
-        fun background(view: View, colorId: Int, isAod: Boolean, withoutStroke: Boolean): Drawable? {
-            val effect = getEffect.invoke(null, colorId) ?: return null
-            if (!withoutStroke) return getBackground.invoke(effect, view, 1f, isAod) as? Drawable
-            if (!strokeHookInstalled) return null
-            disableStroke.set(true)
-            return try {
-                getBackground.invoke(effect, view, 1f, isAod) as? Drawable
-            } finally {
-                disableStroke.remove()
+        data class Stock(val drawable: Drawable, val usesViewEffect: Boolean)
+
+        fun background(view: View, colorId: Int, isAod: Boolean, withoutStroke: Boolean): Stock? {
+            // Blur intentionally keeps the outline-free legacy drawable; the ColorOS 17 glass with
+            // its contour glow is the "stock" material.
+            if (withoutStroke) return legacy(view, colorId, isAod, withoutStroke = true)
+            return colorMaster(view, colorId, isAod) ?: legacy(view, colorId, isAod, withoutStroke = false)
+        }
+
+        private fun colorMaster(view: View, colorId: Int, isAod: Boolean): Stock? {
+            val get = colorMasterGet ?: return null
+            val ready = colorMasterReady ?: return null
+            val mode = colorMasterMode ?: return null
+            val helpers = colorMasterHelpers ?: return null
+            return runCatching {
+                val data = get.invoke(null, colorId) ?: return@runCatching null
+                if (ready.invoke(data) != true) return@runCatching null
+                val helper = when (mode.invoke(data) as Int) {
+                    1 -> helpers[3].get(data)
+                    2 -> helpers[2].get(data)
+                    3 -> helpers[1].get(data)
+                    4 -> helpers[0].get(data)
+                    else -> helpers[4].get(data)
+                } ?: return@runCatching null
+                val method = backgroundMethod(helper.javaClass) ?: return@runCatching null
+                val drawable = method.invoke(helper, view, 1f, isAod) as? Drawable ?: return@runCatching null
+                val viewEffect = usesViewRenderEffect(helper)
+                if (!loggedColorMaster) {
+                    loggedColorMaster = true
+                    Log.i(
+                        TAG,
+                        "Stock card material via ColorMaster (${helper.javaClass.simpleName}, viewEffect=$viewEffect)",
+                    )
+                }
+                Stock(drawable, viewEffect)
+            }.getOrNull()
+        }
+
+        private fun legacy(view: View, colorId: Int, isAod: Boolean, withoutStroke: Boolean): Stock? {
+            val effectMethod = getEffect ?: return null
+            val backgroundMethod = getBackground ?: return null
+            return runCatching {
+                val effect = effectMethod.invoke(null, colorId) ?: return@runCatching null
+                val drawable = if (!withoutStroke) {
+                    backgroundMethod.invoke(effect, view, 1f, isAod) as? Drawable
+                } else {
+                    if (!strokeHookInstalled) return@runCatching null
+                    disableStroke.set(true)
+                    try {
+                        backgroundMethod.invoke(effect, view, 1f, isAod) as? Drawable
+                    } finally {
+                        disableStroke.remove()
+                    }
+                } ?: return@runCatching null
+                Stock(drawable, usesViewEffect = false)
+            }.getOrNull()
+        }
+
+        private fun backgroundMethod(type: Class<*>): Method? = synchronized(colorMasterBackgrounds) {
+            colorMasterBackgrounds.getOrPut(type) {
+                runCatching { type.getMethod("b", View::class.java, float, boolean) }.getOrNull()
             }
+        }
+
+        private fun usesViewRenderEffect(helper: Any): Boolean {
+            val type = helper.javaClass
+            val field = synchronized(colorMasterCrossBlur) {
+                colorMasterCrossBlur.getOrPut(type) {
+                    runCatching {
+                        type.getDeclaredField("c").takeIf { it.type == boolean }?.apply { isAccessible = true }
+                    }.getOrNull()
+                }
+            } ?: return false
+            return runCatching { field.get(helper) as? Boolean == false }.getOrDefault(false)
         }
     }
 
