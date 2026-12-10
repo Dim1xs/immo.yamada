@@ -7,7 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,13 +23,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -47,12 +42,11 @@ import io.github.suqi8.coui.kmp.basic.Scaffold
 import io.github.suqi8.coui.kmp.basic.TopAppBar
 import io.github.suqi8.coui.kmp.basic.TopAppBarSearchState
 import io.github.suqi8.coui.kmp.basic.glowScrollOffsetPx
+import io.github.suqi8.coui.kmp.blur.TopAppBarGlow
 import io.github.suqi8.coui.kmp.blur.LayerBackdrop
 import io.github.suqi8.coui.kmp.blur.MaterialBlurStyle
 import io.github.suqi8.coui.kmp.blur.MaterialBlendMode
-import io.github.suqi8.coui.kmp.blur.blur
 import io.github.suqi8.coui.kmp.blur.couiMaterialBlur
-import io.github.suqi8.coui.kmp.blur.drawBackdrop
 import io.github.suqi8.coui.kmp.blur.layerBackdrop
 import io.github.suqi8.coui.kmp.blur.rememberLayerBackdrop
 import io.github.suqi8.coui.kmp.effect.LocalMaterialBackdrop
@@ -76,6 +70,9 @@ internal fun DashboardPage(
     scroll: LazyListState = rememberLazyListState(),
     itemSpacing: Dp = 10.dp,
     searchState: TopAppBarSearchState? = null,
+    resizeForIme: Boolean = false,
+    popupTint: Color = Color.Unspecified,
+    captureBackdrop: Boolean = true,
     header: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     contentModifier: Modifier = Modifier,
@@ -90,11 +87,12 @@ internal fun DashboardPage(
             (windowSize.width >= windowSize.height && windowSize.width.toDp() >= 600.dp)
     }
     val colors = COUITheme.colorScheme
-    val popupMaterial = remember(backdrop) {
+    val popupMaterial = remember(backdrop, popupTint) {
         MaterialBlurProvider { spec, shape ->
             Modifier.couiMaterialBlur(backdrop = backdrop, shape = shape, style = MaterialBlurStyle(
                 blurRadiusPx = spec.blurRadiusPx,
-                mixColor = spec.mixColor,
+                mixColor = if (popupTint == Color.Unspecified) spec.mixColor
+                    else lerp(spec.mixColor, popupTint.copy(alpha = spec.mixColor.alpha), .24f),
                 blendColor = spec.blendColor,
                 blendMode = when (spec.blendMode) {
                     MaterialBlurBlendMode.Overlay -> MaterialBlendMode.Overlay
@@ -106,12 +104,12 @@ internal fun DashboardPage(
         }
     }
     Scaffold(
-        modifier = Modifier.fillMaxSize().imePadding(),
+        modifier = Modifier.fillMaxSize(),
         topBar = {
             CompositionLocalProvider(
-                LocalMaterialBackdrop provides material,
-                LocalPopupMaterialBlur provides popupMaterial,
-                LocalDashboardBackdrop provides backdrop,
+                LocalMaterialBackdrop provides material.takeIf { captureBackdrop },
+                LocalPopupMaterialBlur provides popupMaterial.takeIf { captureBackdrop },
+                LocalDashboardBackdrop provides backdrop.takeIf { captureBackdrop },
             ) {
                 val navigation: @Composable () -> Unit = {
                     if (onBack != null) {
@@ -122,11 +120,13 @@ internal fun DashboardPage(
                     }
                 }
                 val glow: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
-                    val thresholdPx = with(LocalDensity.current) { 30.dp.toPx() }
-                    val opacity = (behavior.glowScrollOffsetPx() / thresholdPx).coerceIn(0f, 1f)
-                    if (opacity > 0f) {
-                        Box(Modifier.matchParentSize().headerBlur(backdrop, colors.backgroundWithCard, opacity))
-                    }
+                    TopAppBarGlow(
+                        backdrop = backdrop,
+                        scrollOffsetPx = behavior.glowScrollOffsetPx(),
+                        isDark = colors.isDark,
+                        baseColor = colors.backgroundWithCard,
+                        enabled = captureBackdrop,
+                    )
                 }
                 if (wide && onBack != null) {
                     SmallTopAppBar(
@@ -153,61 +153,45 @@ internal fun DashboardPage(
         },
     ) { insets ->
         val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val padding = remember(insets, navigation, dockSpace) { DashboardListPadding(insets, navigation, dockSpace) }
+        val ime = if (resizeForIme) WindowInsets.ime.asPaddingValues() else null
+        val padding = remember(insets, navigation, dockSpace, ime) {
+            DashboardListPadding(insets, navigation, dockSpace, ime)
+        }
         Box(
-            Modifier.fillMaxSize().layerBackdrop(backdrop).background(colors.backgroundWithCard),
+            Modifier.fillMaxSize().then(if (captureBackdrop) Modifier.layerBackdrop(backdrop) else Modifier)
+                .background(colors.backgroundWithCard),
             contentAlignment = Alignment.TopCenter,
         ) {
-            LazyColumn(
-                modifier = Modifier.widthIn(max = 640.dp).fillMaxSize().then(contentModifier)
-                    .scrollEndHaptic().overScrollVertical()
-                    .nestedScroll(behavior.nestedScrollConnection),
-                state = scroll,
-                contentPadding = padding,
-                overscrollEffect = null,
-                flingBehavior = rememberCOUIFlingBehavior(),
-                verticalArrangement = Arrangement.spacedBy(itemSpacing),
-                content = content,
-            )
+            CompositionLocalProvider(
+                LocalMaterialBackdrop provides material.takeIf { captureBackdrop },
+                LocalPopupMaterialBlur provides popupMaterial.takeIf { captureBackdrop },
+                LocalDashboardBackdrop provides backdrop.takeIf { captureBackdrop },
+            ) {
+                LazyColumn(
+                    modifier = Modifier.widthIn(max = 640.dp).fillMaxSize().then(contentModifier)
+                        .scrollEndHaptic().overScrollVertical()
+                        .nestedScroll(behavior.nestedScrollConnection),
+                    state = scroll,
+                    contentPadding = padding,
+                    overscrollEffect = null,
+                    flingBehavior = rememberCOUIFlingBehavior(),
+                    verticalArrangement = Arrangement.spacedBy(itemSpacing),
+                    content = content,
+                )
+            }
         }
     }
 }
-
-private fun Modifier.headerBlur(backdrop: LayerBackdrop, surface: Color, opacity: Float): Modifier =
-    graphicsLayer {
-        compositingStrategy = CompositingStrategy.Offscreen
-        alpha = opacity
-    }.drawWithCache {
-        val fade = Brush.verticalGradient(
-            0f to Color.White,
-            .62f to Color.White,
-            .83f to Color.White.copy(alpha = .8f),
-            1f to Color.Transparent,
-        )
-        val tint = Brush.verticalGradient(
-            0f to surface.copy(alpha = .94f),
-            .8f to surface.copy(alpha = .67f),
-            1f to surface.copy(alpha = .54f),
-        )
-        onDrawWithContent {
-            drawContent()
-            drawRect(tint)
-            drawRect(fade, blendMode = BlendMode.DstIn)
-        }
-    }.drawBackdrop(
-        backdrop = backdrop,
-        shape = { RectangleShape },
-        effects = { blur(44f) },
-        highlight = { null },
-    )
 
 private class DashboardListPadding(
     private val scaffold: PaddingValues,
     private val navigation: Dp,
     private val dockSpace: Dp,
+    private val ime: PaddingValues?,
 ) : PaddingValues {
     override fun calculateLeftPadding(layoutDirection: LayoutDirection) = scaffold.calculateLeftPadding(layoutDirection) + 16.dp
     override fun calculateRightPadding(layoutDirection: LayoutDirection) = scaffold.calculateRightPadding(layoutDirection) + 16.dp
     override fun calculateTopPadding() = scaffold.calculateTopPadding() + 12.dp
-    override fun calculateBottomPadding() = maxOf(scaffold.calculateBottomPadding(), navigation) + dockSpace + 18.dp
+    override fun calculateBottomPadding() =
+        maxOf(maxOf(scaffold.calculateBottomPadding(), navigation) + dockSpace, ime?.calculateBottomPadding() ?: 0.dp) + 18.dp
 }
