@@ -31,7 +31,7 @@
     <string name="external_widget_small">External compact</string>
     <string name="external_widget_source">Source app</string>
     <string name="external_widget_any_app">Any app</string>
-    <string name="external_widget_help">Only the selected app can update this widget. Choose Any app to accept updates from every app. Add several External widgets with different source apps to show data from multiple apps at once.</string>
+    <string name="external_widget_help">Only the selected app can update this widget, and tapping the widget opens it. Choose Any app to accept updates from every app. Add several External widgets with different source apps to show data from multiple apps at once.</string>
     <string name="external_widget_clear">Clear content</string>
     <string name="icon_color">Color</string>
     <string name="icon_monochrome">Grayscale</string>

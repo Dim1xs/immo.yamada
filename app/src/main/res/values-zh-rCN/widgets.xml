@@ -31,7 +31,7 @@
     <string name="external_widget_small">外部紧凑</string>
     <string name="external_widget_source">来源应用</string>
     <string name="external_widget_any_app">任意应用</string>
-    <string name="external_widget_help">仅所选应用可以更新此小组件。选择“任意应用”可接受所有应用的更新。添加多个来源应用不同的外部小组件，即可同时显示多个应用的数据。</string>
+    <string name="external_widget_help">仅所选应用可以更新此小组件，点击小组件会打开该应用。选择“任意应用”可接受所有应用的更新。添加多个来源应用不同的外部小组件，即可同时显示多个应用的数据。</string>
     <string name="external_widget_clear">清除内容</string>
     <string name="icon_color">彩色</string>
     <string name="icon_monochrome">灰度</string>

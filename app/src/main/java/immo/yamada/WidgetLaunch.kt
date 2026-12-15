@@ -90,7 +90,11 @@ internal object WidgetLaunch {
                 Intent(Intent.ACTION_MAIN)
                     .setComponent(ComponentName(resolved.packageName, resolved.name))
             }
-            WidgetKind.TEXT, WidgetKind.EXTERNAL, WidgetKind.EXTERNAL_SMALL -> return null
+            WidgetKind.EXTERNAL, WidgetKind.EXTERNAL_SMALL ->
+                state.externalSource.takeIf { it.isNotEmpty() }
+                    ?.let(manager::getLaunchIntentForPackage)
+                    ?: return null
+            WidgetKind.TEXT -> return null
         }
         return target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
