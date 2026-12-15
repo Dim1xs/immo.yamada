@@ -36,9 +36,13 @@ The **External** widget lets any installed app drive a lock-screen card with its
 ```kotlin
 val intent = Intent("immo.yamada.action.UPDATE_WIDGET")
     .setComponent(ComponentName("immo.yamada", "immo.yamada.WidgetUpdateReceiver"))
-    .putExtra("text", "❤ 123 days")          // up to 200 characters
-    .putExtra("icon", base64Png)             // optional; shown instead of text
-    .putExtra("source", context.packageName) // fallback for Android 13 and older apps
+    .putExtra("text", "❤ 123 days")           // legacy fallback for both sizes
+    .putExtra("icon", base64Png)              // optional legacy icon
+    .putExtra("text_1x1", "❤ 123")            // 1×1 External compact text (optional)
+    .putExtra("icon_1x1", compactBase64Png)   // 1×1 image (optional)
+    .putExtra("text_2x1", "❤ 123 days")       // 2×1 External text (optional)
+    .putExtra("icon_2x1", wideBase64Png)      // 2×1 image (optional)
+    .putExtra("source", context.packageName)  // fallback for Android 13 and older apps
     .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
 
 if (Build.VERSION.SDK_INT >= 34) {
@@ -51,7 +55,7 @@ if (Build.VERSION.SDK_INT >= 34) {
 }
 ```
 
-Every external widget keeps its own content. The sender is identified by the Android package that sent the broadcast, so a widget bound to an app only accepts that app's updates — add several external widgets (both sizes, in any combination) and bind each one to a different app to show several apps' data at the same time. Since Android 14, `getSentFromPackage()` only works when the sending app enables `setShareIdentityEnabled(true)`; Yamada falls back to the `source` extra for apps that do not. The extra is routing, not authentication (it can be spoofed), while the OS-verified identity cannot. **Any app** keeps the open behavior where every sender updates the widget. The icon is a base64 PNG whose encoded length must stay under ~230 KB (the same limit Yamada uses for photos); square images suit the 1×1 card, wide images suit the 2×1 card. Settings are mirrored to System UI through LSPosed, so no root-only file access is needed.
+A single broadcast can carry two render contexts: `text_1x1` / `icon_1x1` update the 1×1 **External compact** widget and `text_2x1` / `icon_2x1` update the 2×1 **External** widget. A size context is used when either of its extras is present; otherwise the widget falls back to the generic `text` / `icon`, so older senders keep working. Every external widget keeps its own content. The sender is identified by the Android package that sent the broadcast, so a widget bound to an app only accepts that app's updates — add several external widgets (both sizes, in any combination) and bind each one to a different app to show several apps' data at the same time. Since Android 14, `getSentFromPackage()` only works when the sending app enables `setShareIdentityEnabled(true)`; Yamada falls back to the `source` extra for apps that do not. The extra is routing, not authentication (it can be spoofed), while the OS-verified identity cannot. **Any app** keeps the open behavior where every sender updates the widget. The icon is a base64 PNG whose encoded length must stay under ~230 KB (the same limit Yamada uses for photos); square images suit the 1×1 card, wide images suit the 2×1 card. Settings are mirrored to System UI through LSPosed, so no root-only file access is needed.
 
 Sample senders live in separate repositories so each can be built and shipped independently:
 

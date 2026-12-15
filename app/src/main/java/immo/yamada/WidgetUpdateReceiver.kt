@@ -8,7 +8,11 @@ import android.util.Log
 
 /**
  * Small bridge that lets any installed app update the generic External widget.
- * The app sends an explicit broadcast with [EXTRA_TEXT] and/or [EXTRA_ICON].
+ * The app sends an explicit broadcast with [EXTRA_TEXT] and/or [EXTRA_ICON],
+ * optionally with separate payloads for the two widget sizes:
+ * 1x1 ([EXTRA_TEXT_1X1] / [EXTRA_ICON_1X1]) and 2x1 ([EXTRA_TEXT_2X1] /
+ * [EXTRA_ICON_2X1]). Size-specific extras take precedence; the generic ones
+ * remain as a fallback for older senders.
  *
  * Every External widget can be bound to one source app in Yamada, so several
  * apps can drive their own widget without overwriting each other. Widgets with
@@ -19,13 +23,35 @@ class WidgetUpdateReceiver : BroadcastReceiver() {
         if (intent.action != ACTION_UPDATE) return
         val text = intent.getStringExtra(EXTRA_TEXT).orEmpty()
         val icon = intent.getStringExtra(EXTRA_ICON).orEmpty()
-        if (text.isBlank() && icon.isEmpty()) return
+        val compact = externalContent(intent, EXTRA_TEXT_1X1, EXTRA_ICON_1X1)
+        val wide = externalContent(intent, EXTRA_TEXT_2X1, EXTRA_ICON_2X1)
+        if (text.isBlank() && icon.isEmpty() && compact == null && wide == null) return
         // Android 14+ only exposes the sender package when the app opts in with
         // BroadcastOptions.setShareIdentityEnabled(true), so accept an explicit
         // package extra as a fallback. A verified sender always wins.
         val source = senderPackage(context) ?: intent.getStringExtra(EXTRA_SOURCE)
-        runCatching { WidgetSettings.updateExternal(context.applicationContext, text, icon, source) }
-            .onFailure { Log.w("Lockery", "Could not apply an external widget update", it) }
+        runCatching {
+            WidgetSettings.updateExternal(
+                context.applicationContext,
+                text,
+                icon,
+                source,
+                compact,
+                wide,
+            )
+        }.onFailure { Log.w("Lockery", "Could not apply an external widget update", it) }
+    }
+
+    private fun externalContent(
+        intent: Intent,
+        textKey: String,
+        iconKey: String,
+    ): WidgetSettings.ExternalContent? {
+        if (!intent.hasExtra(textKey) && !intent.hasExtra(iconKey)) return null
+        return WidgetSettings.ExternalContent(
+            text = intent.getStringExtra(textKey).orEmpty(),
+            icon = intent.getStringExtra(iconKey).orEmpty(),
+        )
     }
 
     /** Package that sent the broadcast, or null when it cannot be resolved. */
@@ -54,5 +80,9 @@ class WidgetUpdateReceiver : BroadcastReceiver() {
         const val EXTRA_TEXT = "text"
         const val EXTRA_ICON = "icon"
         const val EXTRA_SOURCE = "source"
+        const val EXTRA_TEXT_1X1 = "text_1x1"
+        const val EXTRA_ICON_1X1 = "icon_1x1"
+        const val EXTRA_TEXT_2X1 = "text_2x1"
+        const val EXTRA_ICON_2X1 = "icon_2x1"
     }
 }

@@ -176,17 +176,39 @@ internal object WidgetSettings {
         return value.substring(0, end)
     }
 
-    fun updateExternal(context: Context, text: String, icon: String, source: String? = null) {
+    data class ExternalContent(
+        val text: String = "",
+        val icon: String = "",
+    ) {
+        val isEmpty: Boolean
+            get() = text.isBlank() && icon.isEmpty()
+    }
+
+    fun updateExternal(
+        context: Context,
+        text: String,
+        icon: String,
+        source: String? = null,
+        compact: ExternalContent? = null,
+        wide: ExternalContent? = null,
+    ) {
         val instances = instances(context).filter { it.kind.isExternal && it.active }
         if (instances.isEmpty()) return
-        val normalizedText = limitText(text, EXTERNAL_TEXT_LIMIT)
-        // A truncated base64 string can never decode, so drop oversized icons
-        // and let the widget fall back to the text payload instead.
-        val normalizedIcon = icon.takeIf { it.length <= EXTERNAL_ICON_LIMIT }.orEmpty()
+        val fallback = ExternalContent(text, icon)
         for (instance in instances) {
+            val payload = when (instance.kind) {
+                WidgetKind.EXTERNAL_SMALL -> compact
+                WidgetKind.EXTERNAL -> wide
+                else -> null
+            } ?: fallback
+            if (payload.isEmpty) continue
             val current = read(context, instance)
             // An empty source accepts every app; a bound widget only accepts its app.
             if (current.externalSource.isNotEmpty() && current.externalSource != source) continue
+            val normalizedText = limitText(payload.text, EXTERNAL_TEXT_LIMIT)
+            // A truncated base64 string can never decode, so drop oversized icons
+            // and let the widget fall back to the text payload instead.
+            val normalizedIcon = payload.icon.takeIf { it.length <= EXTERNAL_ICON_LIMIT }.orEmpty()
             if (current.externalText == normalizedText && current.externalIcon == normalizedIcon) continue
             write(context, instance, current.copy(externalText = normalizedText, externalIcon = normalizedIcon))
         }
