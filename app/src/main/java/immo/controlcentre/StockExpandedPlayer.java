@@ -1,11 +1,9 @@
 package immo.controlcentre;
 
-import android.app.ActivityManager;
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
 import android.content.Intent;
 import android.media.session.MediaSession;
-import android.os.UserHandle;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
@@ -56,7 +54,7 @@ final class StockExpandedPlayer extends FrameLayout {
             adapterConstructor = adapter.getConstructor(Context.class, factory.getType(), scope.getType());
             createHolder = adapter.getMethod("onCreateViewHolder", ViewGroup.class, int.class);
             Class<?> filter = loader.loadClass("com.oplus.systemui.media.OplusMediaDataFilterExImpl$MediaPlayerData");
-            Class<?> sortKey = loader.loadClass(filter.getName() + "$MediaSortKey");
+            Class<?> sortKey = mediaSortKeyClass(loader, filter);
             mediaPlayerData = filter.getField("INSTANCE").get(null);
             sortedMedia = filter.getMethod("getMediaSortKeySet");
             sortKeyData = sortKey.getMethod("getData");
@@ -80,6 +78,17 @@ final class StockExpandedPlayer extends FrameLayout {
             blurProgress = progress;
             clickListener = loader.loadClass(adapter.getName() + "$IClickListener");
             setClickListener = adapter.getMethod("setIClickListener", clickListener);
+        }
+
+        private static Class<?> mediaSortKeyClass(ClassLoader loader, Class<?> filter)
+                throws ClassNotFoundException {
+            try {
+                return loader.loadClass(filter.getName() + "$MediaSortKey");
+            } catch (ClassNotFoundException missing) {
+                if (android.os.Build.VERSION.SDK_INT != android.os.Build.VERSION_CODES.BAKLAVA) throw missing;
+                // The ColorOS 16 media filter keeps the sorted set but uses the AOSP entry class.
+                return loader.loadClass("com.android.systemui.media.controls.ui.controller.MediaPlayerData$MediaSortKey");
+            }
         }
 
         void install(ControlCentreModule module, List<HookHandle> hooks) {
@@ -215,7 +224,18 @@ final class StockExpandedPlayer extends FrameLayout {
         if (item.getParent() != null) throw new IllegalStateException("Media card already has a parent");
         if (item.findViewById(getResources().getIdentifier("oplus_media_panel_container_photo", "id", "com.android.systemui")) instanceof ImageView cover) artwork = cover;
         bindMedia();
-        if (api.blurProgress == null && item.getBackground() == null) {
+        if (usesLegacyCard()) {
+            legacySurface = new GradientDrawable();
+            float density = getResources().getDisplayMetrics().density;
+            legacySurface.setCornerRadius(26 * density);
+            if (item.getBackground() instanceof GradientDrawable
+                    || item.getBackground() instanceof android.graphics.drawable.ColorDrawable) {
+                item.setBackground(null);
+            }
+            setBackground(legacySurface);
+            setClipToOutline(true);
+            setLegacyShadeTheme(PanelSettings.ShadeTheme.SYSTEM);
+        } else if (api.blurProgress == null && item.getBackground() == null) {
             GradientDrawable surface = new GradientDrawable();
             surface.setColor(0xa41f2024);
             surface.setCornerRadius(36 * getResources().getDisplayMetrics().density);
@@ -225,7 +245,22 @@ final class StockExpandedPlayer extends FrameLayout {
         addView(item, new LayoutParams(-1, -1));
     }
 
-    int preferredHeight(int width) { return Math.round(width * ASPECT); }
+    private GradientDrawable legacySurface;
+
+    boolean usesLegacyCard() {
+        return android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.BAKLAVA
+                && api.blurProgress == null;
+    }
+
+    void setLegacyShadeTheme(PanelSettings.ShadeTheme theme) {
+        if (legacySurface == null) return;
+        boolean dark = theme == PanelSettings.ShadeTheme.DARK;
+        legacySurface.setColor(dark ? 0x660d0e10 : 0x34ffffff);
+        legacySurface.setStroke(Math.max(1, Math.round(getResources().getDisplayMetrics().density * .6f)),
+                dark ? 0x28ffffff : 0x3cffffff);
+    }
+
+    int preferredHeight(int width) { return Math.round(width * (usesLegacyCard() ? 1.68f : ASPECT)); }
 
     void setSelectedPanel(boolean selected) {
         if (this.selected == selected) return;
@@ -299,6 +334,9 @@ final class StockExpandedPlayer extends FrameLayout {
             if (overlay != null) api.blurProgress.invoke(overlay, 1f);
         }
         lastMedia = media;
+        outputSession = media == null ? null : (MediaSession.Token) api.sessionToken.invoke(media);
+        if (outputSession == null) closeOutputPage("media session ended");
+        if (ownOutput != null) updateOutputState(ownOutput);
         bound = true;
         post(this::logHiddenParts);
         if (stockOutput != null) setUpStockOutput(stockOutput);
@@ -362,7 +400,8 @@ final class StockExpandedPlayer extends FrameLayout {
         GuardedClick(View.OnClickListener stock) { this.stock = stock; }
 
         @Override public void onClick(View view) {
-            boolean output = viewName(view).toLowerCase(java.util.Locale.ROOT).contains("output");
+            boolean output = isOutputView(view);
+            if (output && outputSession == null) return;
             android.app.KeyguardManager keyguard = getContext().getSystemService(android.app.KeyguardManager.class);
             boolean locked = keyguard != null && keyguard.isKeyguardLocked();
             if (!output && !locked) {
@@ -447,6 +486,7 @@ final class StockExpandedPlayer extends FrameLayout {
         }
     }
 
+    private MediaSession.Token outputSession;
     private View stockOutput;
     private OutputPill ownOutput;
     private boolean outputLogged;
@@ -463,8 +503,6 @@ final class StockExpandedPlayer extends FrameLayout {
             if (stockOutput != null) setUpStockOutput(stockOutput);
         }
         if (stockOutput != null) {
-            // A later bind may tint it or replace its click handler.
-            whiten(stockOutput);
             if (stockOutput.getVisibility() != VISIBLE) {
                 stockOutput.setVisibility(VISIBLE);
                 if (!outputLogged) moduleLog(Log.INFO, "Rail media: stock output button "
@@ -478,10 +516,12 @@ final class StockExpandedPlayer extends FrameLayout {
         if (ownOutput == null) {
             ownOutput = new OutputPill(getContext());
             ownOutput.setOnClickListener(view -> {
+                if (outputSession == null) return;
                 StockHaptics.perform(view, android.view.HapticFeedbackConstants.VIRTUAL_KEY);
                 if (!showOutputInPanel()) openOutput();
             });
             addView(ownOutput, new LayoutParams(-2, -2, android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL));
+            updateOutputState(ownOutput);
             placeOwnOutput(getHeight());
             moduleLog(Log.INFO, "Rail media: the card has no output button, added a stock-style one", null);
         }
@@ -504,10 +544,7 @@ final class StockExpandedPlayer extends FrameLayout {
     }
 
     private View findOutput(View view) {
-        if (view != this && view.getId() != View.NO_ID) {
-            String name = viewName(view).toLowerCase(java.util.Locale.ROOT);
-            if (name.contains("output") || name.contains("media_route") || name.contains("seamless")) return view;
-        }
+        if (isOutputView(view)) return view;
         if (view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) {
                 View found = findOutput(group.getChildAt(i));
@@ -515,6 +552,12 @@ final class StockExpandedPlayer extends FrameLayout {
             }
         }
         return null;
+    }
+
+    private boolean isOutputView(View view) {
+        if (view == this || view.getId() == View.NO_ID) return false;
+        String name = viewName(view).toLowerCase(java.util.Locale.ROOT);
+        return name.contains("output") || name.contains("media_route") || name.contains("seamless");
     }
 
     private String viewName(View view) {
@@ -634,6 +677,7 @@ final class StockExpandedPlayer extends FrameLayout {
      * stock listener is found and given the same call; the broadcast is only the fallback.
      */
     private void stockOutputClick(Method method, Object[] args) {
+        if (outputSession == null) return;
         StockHaptics.perform(this, android.view.HapticFeedbackConstants.VIRTUAL_KEY);
         // 리노 wants only the output page, inside the rail's media panel, not the stock full-screen media dialog.
         if (showOutputInPanel()) return;
@@ -670,6 +714,7 @@ final class StockExpandedPlayer extends FrameLayout {
      * put over the card here as it is, with nothing of our own; a tap beside it or leaving the panel closes it.
      */
     private boolean showOutputInPanel() {
+        if (outputSession == null) return false;
         if (outputPage != null) return true;
         Object controller = api.dialogController;
         if (controller == null) return false;
@@ -1274,6 +1319,7 @@ final class StockExpandedPlayer extends FrameLayout {
      * show method that takes it.
      */
     private boolean showOutputDetail() {
+        if (outputSession == null) return false;
         Object controller = api.dialogController;
         if (controller == null) return false;
         try {
@@ -1470,27 +1516,14 @@ final class StockExpandedPlayer extends FrameLayout {
         try {
             // The card may have been bound before anything played: look up the playing media again.
             Object media = api.currentMedia();
-            Intent intent;
-            String target;
-            if (media != null) {
-                target = (String) api.packageName.invoke(media);
-                intent = new Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG")
-                        .putExtra("package_name", target)
-                        .putExtra("key_media_session_token", (MediaSession.Token) api.sessionToken.invoke(media));
-            } else {
-                // Nothing playing: the system output switcher, as the stock button opens then.
-                target = "system";
-                intent = new Intent("com.android.systemui.action.LAUNCH_SYSTEM_MEDIA_OUTPUT_DIALOG");
-                UserHandle user;
-                try {
-                    int id = (int) ActivityManager.class.getMethod("getCurrentUser").invoke(null);
-                    user = (UserHandle) UserHandle.class.getMethod("of", int.class).invoke(null, id);
-                } catch (ReflectiveOperationException | RuntimeException unavailable) {
-                    user = android.os.Process.myUserHandle();
-                }
-                intent.putExtra("user_handle", user);
-            }
-            intent.setPackage("com.android.systemui");
+            if (media == null) return;
+            MediaSession.Token token = (MediaSession.Token) api.sessionToken.invoke(media);
+            if (token == null) return;
+            String target = (String) api.packageName.invoke(media);
+            Intent intent = new Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG")
+                    .setPackage("com.android.systemui")
+                    .putExtra("package_name", target)
+                    .putExtra("key_media_session_token", token);
             getContext().sendBroadcast(intent);
             moduleLog(Log.INFO, "Rail media: output button tapped, asked SystemUI for the output dialog of " + target, null);
         } catch (ReflectiveOperationException | RuntimeException error) {
@@ -1505,12 +1538,18 @@ final class StockExpandedPlayer extends FrameLayout {
      */
     private void setUpStockOutput(View output) {
         output.setOnClickListener(view -> {
+            if (outputSession == null) return;
             StockHaptics.perform(view, android.view.HapticFeedbackConstants.VIRTUAL_KEY);
             if (!showOutputInPanel() && !showOutputDetail()) openOutput();
         });
-        output.setEnabled(true);
-        output.setAlpha(1f);
         whiten(output);
+        updateOutputState(output);
+    }
+
+    private void updateOutputState(View output) {
+        boolean enabled = outputSession != null;
+        output.setEnabled(enabled);
+        output.setAlpha(enabled ? 1f : .45f);
     }
 
     private static void whiten(View view) {

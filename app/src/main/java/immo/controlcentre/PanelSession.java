@@ -263,6 +263,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             lockScreenActions = settings.getBoolean(PanelSettings.LOCK_SCREEN_ACTIONS, PanelSettings.DEFAULT_LOCK_SCREEN_ACTIONS);
             shadeThemeRetries = 0;
             refreshShadeTheme();
+            if (railMedia != null) railMedia.setShadeTheme(PanelSettings.ShadeTheme.read(settings));
             grid.setAppearance(appearance);
             grid.setWideFolders(wideFolders);
             grid.setWhiteWideTiles(whiteWideTiles);
@@ -288,15 +289,19 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     @Override public boolean onPreDraw() {
         if (closed) return true;
         try {
+            if (!enabled) {
+                reportGridStatus("disabled in remote preferences");
+                deactivate();
+                return true;
+            }
             // Back gesture or swipe-up: close an expanded folder together with the panel.
             boolean closingNow = api.closing.getBoolean(controller);
             if (closingNow) {
                 grid.collapseFolderForPanelClose(!api.editing.getBoolean(controller));
             }
-            boolean locked = enabled && isLockScreenShowing();
+            boolean locked = isLockScreenShowing();
             String blocked = null;
-            if (!enabled) blocked = "disabled in remote preferences";
-            else if (locked && api.unlockFromQuickSettings == null) {
+            if (locked && api.unlockFromQuickSettings == null) {
                 blocked = "stock panel on secure lock screen";
             }
             else if (api.disabled.getBoolean(controller)) blocked = "quick settings disabled by SystemUI";
@@ -1151,6 +1156,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     boolean wantsGridSwipe(MotionEvent event) {
         return active && (railMounted && (railOutputHidden ? railMedia != null && railMedia.outputShowing() : rail.ownsGesture(event))
+                || railMounted && railMedia != null && railMedia.ownsSliderGesture(event)
                 || grid.hasFolderTouch(event) || scroll.wantsPageSwipe(event) || railPanelWantsSwipe(event));
     }
 
@@ -1255,12 +1261,12 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             }
         }
         float cascade = api.closing.getBoolean(controller) ? 1 : openingCascade;
-        grid.mirrorVerticalRows(nativeRows, cascade);
-        // The extra panels and the media panel moved only as a whole (the pager's pose) and stood still while the
-        // main panel's rows followed the stock pull and rebound: give them the same row motion.
-        for (RailPanel panel : railPanels) panel.mirrorVerticalRows(nativeRows, cascade);
-        if (railMedia != null) mirrorMediaPanel(nativeRows);
-        scroll.onVerticalPoseChanged();
+        if (scroll.drawsPanel(grid)) grid.mirrorVerticalRows(nativeRows, cascade);
+        for (RailPanel panel : railPanels) {
+            if (scroll.drawsPanel(panel)) panel.mirrorVerticalRows(nativeRows, cascade);
+        }
+        if (railMedia != null && scroll.drawsPanel(railMedia)) mirrorMediaPanel(nativeRows);
+        scroll.onVerticalPoseChanged(true);
         if (!animationBound && !nativeRows.isEmpty()) {
             animationBound = true;
             Log.i(ControlCentreModule.TAG, "Native vertical row poses bound to grid");
@@ -1319,7 +1325,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             railMedia.setScaleY(1);
             railMedia.setAlpha(1);
         }
-        scroll.onVerticalPoseChanged();
+        scroll.onVerticalPoseChanged(false);
     }
 
     private void activate() {
@@ -1747,6 +1753,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             }
             railMedia = new RailMediaPanel(root.getContext(), player, () -> scroll.rowsHeight(player.rows));
         }
+        railMedia.setShadeTheme(PanelSettings.ShadeTheme.read(settings));
         scroll.setMediaPage(railMedia);
         Log.i(ControlCentreModule.TAG, "Page rail media panel created");
     }
