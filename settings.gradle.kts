@@ -14,4 +14,3 @@ dependencyResolutionManagement {
 }
 rootProject.name = "yamada"
 include(":app")
-include(":sample")

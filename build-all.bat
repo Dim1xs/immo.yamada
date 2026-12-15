@@ -13,12 +13,11 @@ if /I "%~1"=="--clean" (
   if errorlevel 1 goto fail
 )
 
-call gradlew.bat :app:assembleDebug :sample:assembleDebug --console=plain
+call gradlew.bat :app:assembleDebug --console=plain
 if errorlevel 1 goto fail
 
 echo.
 echo [OK] %CD%\app\build\outputs\apk\debug\app-debug.apk
-echo [OK] %CD%\sample\build\outputs\apk\debug\sample-debug.apk
 endlocal
 pause
 exit /b 0

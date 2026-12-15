@@ -29,23 +29,22 @@ jobs:
       - name: Install SDK platform and build tools
         run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
 
-      - name: Build debug APKs
+      - name: Build debug APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug :sample:assembleDebug --no-daemon --stacktrace
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Stage APKs
+      - name: Stage APK
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/
-          cp sample/build/outputs/apk/debug/sample-debug.apk dist/
 
       - uses: actions/upload-artifact@v4
         id: upload
         with:
-          name: yamada-love-days
+          name: yamada-debug
           if-no-files-found: error
           path: dist/*.apk
 
       - name: Add download link to the run summary
-        run: echo "### [Download yamada-love-days.zip](${{ steps.upload.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
+        run: echo "### [Download yamada-debug.zip](${{ steps.upload.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
