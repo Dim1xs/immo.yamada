@@ -291,12 +291,31 @@ internal class WidgetCardView(
                     if (layer === materialLayer && isAttachedToWindow) invalidateBackground()
                 }
             }
+            it.addOnAttachStateChangeListener(object : OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(view: View) {
+                    if (view === materialLayer && isAttachedToWindow && backgroundMode != WidgetBackground.NONE) {
+                        view.post {
+                            if (view === materialLayer && isAttachedToWindow && backgroundMode != WidgetBackground.NONE) {
+                                invalidateBackground()
+                            }
+                        }
+                    }
+                }
+
+                override fun onViewDetachedFromWindow(view: View) = Unit
+            })
             addView(it, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             materialLayer = it
         }
-        val material = if (target.width > 0 && target.height > 0) {
-            systemBackground?.invoke(target, backgroundMode)
-        } else null
+        // A reattached card's material layer briefly has a stale size while it is still detached
+        // from the window. Calling the ColorOS material engine in that state makes its blurred
+        // window helper return a transparent placeholder without any effect.
+        val ready = target.isAttachedToWindow && target.width > 0 && target.height > 0
+        if (systemBackground != null && !ready) {
+            if (++backgroundAttempts <= 12) postDelayed(retryBackground, 250)
+            return
+        }
+        val material = if (ready) systemBackground?.invoke(target, backgroundMode) else null
         if (material != null) {
             target.replaceBackground(material)
             if (kind == WidgetKind.APP_SHORTCUT) material.alpha = (backgroundAlpha * 255).roundToInt()

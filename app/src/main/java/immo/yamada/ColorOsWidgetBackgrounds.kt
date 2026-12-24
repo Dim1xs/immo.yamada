@@ -105,6 +105,10 @@ internal class ColorOsWidgetBackgrounds(
         val viewEffect = stock?.usesViewEffect == true
         val flatTint = !viewEffect && material is ColorDrawable &&
             (mode == WidgetBackground.BLUR || Color.alpha(material.color) < 255)
+        // The ColorOS 17 blurred-window helper returns ColorDrawable(0) when the target view has
+        // no ViewRootImpl/SurfaceControl yet, without attaching any effect. Treat that empty
+        // placeholder as a failed material so the card retries instead of going fully transparent.
+        val emptyTint = !viewEffect && material is ColorDrawable && Color.alpha(material.color) == 0
         if (!isAod && (material == null || flatTint)) {
             val nativeBlur = runCatching { windowBlur?.create(view) }.getOrElse {
                 if (!loggedWindowError) {
@@ -120,6 +124,10 @@ internal class ColorOsWidgetBackgrounds(
                 }
                 return nativeBlur
             }
+        }
+        if (emptyTint) {
+            Log.d(TAG, "$mode card material unavailable: transparent placeholder without a view effect")
+            return null
         }
         return material
     }
