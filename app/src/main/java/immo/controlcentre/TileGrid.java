@@ -75,6 +75,8 @@ final class TileGrid extends ViewGroup {
     private boolean locked;
     /** Option: tiles act on the lock screen without asking to unlock first. */
     private boolean lockScreenActions;
+    /** Option: long-pressing a tile from another app opens that app instead of its tile preferences. */
+    private boolean customTileOpenApp;
     private final ResizeSpring.Api springApi;
     private final NativeReflow reflow;
     private final Object itemAnimator;
@@ -414,6 +416,10 @@ final class TileGrid extends ViewGroup {
         cancelPendingInputEvents();
         if (!enabled && locked) closeFolder();
         for (TileView view : views) view.updateAccessibility();
+    }
+
+    void setCustomTileOpenApp(boolean enabled) {
+        customTileOpenApp = enabled;
     }
 
     /** True when the lock screen keeps {@code source} from acting (the stock unlock screen is asked for instead). */
@@ -3954,7 +3960,12 @@ final class TileGrid extends ViewGroup {
                     return true;
                 }
                 if (isDeviceLocked.getAsBoolean() && source.nativeTouchOnKeyguard()) return true;
-                if (editing || state == null || !state.longClick()) return false;
+                if (editing) return false;
+                if (customTileOpenApp && source instanceof NativeTile tile && tile.isCustomAppTile()
+                        && tile.openSourceApp()) {
+                    return true;
+                }
+                if (state == null || !state.longClick()) return false;
                 source.longClick(nativeView != null && source instanceof NativeTile ? nativeView : v);
                 return true;
             });
@@ -4216,8 +4227,12 @@ final class TileGrid extends ViewGroup {
         }
 
         boolean usesNativeTouch() {
-            return nativeView != null && source.nativeTouch(renderedSpan)
-                    && !(source instanceof NativeTile && renderedSpan.equals(TileLayout.Span.LARGE));
+            if (nativeView == null || !source.nativeTouch(renderedSpan)) return false;
+            if (!(source instanceof NativeTile tile)) return true;
+            if (renderedSpan.equals(TileLayout.Span.LARGE)) return false;
+            // A custom tile's own view opens its preferences on long-press. When Yamada owns that
+            // long-press, the wrapper must take the gesture too, including for wide folder members.
+            return !(customTileOpenApp && tile.isCustomAppTile());
         }
 
         void updateAccessibility() {

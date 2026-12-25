@@ -512,6 +512,7 @@ open class CustomizerActivity : WidgetActivity() {
                     var wideFolders by rememberSaveable { mutableStateOf(PanelSettings.configuredWideFolders(this@CustomizerActivity)) }
                     var whiteWideTiles by rememberSaveable { mutableStateOf(PanelSettings.configuredWhiteWideTiles(this@CustomizerActivity)) }
                     var lockScreenActions by rememberSaveable { mutableStateOf(PanelSettings.configuredLockScreenActions(this@CustomizerActivity)) }
+                    var customTileOpenApp by rememberSaveable { mutableStateOf(PanelSettings.configuredCustomTileOpenApp(this@CustomizerActivity)) }
                     var pageRail by rememberSaveable { mutableStateOf(PanelSettings.configuredPageRail(this@CustomizerActivity)) }
                     var railIconsExpanded by rememberSaveable { mutableStateOf(false) }
                     var railIcons by remember { mutableStateOf(PanelSettings.configuredRailIcons(this@CustomizerActivity)) }
@@ -564,6 +565,16 @@ open class CustomizerActivity : WidgetActivity() {
                             saveSetting({ PanelSettings.setLockScreenActions(applicationContext, checked) }) {
                                 if (lockScreenActions == checked) {
                                     lockScreenActions = PanelSettings.configuredLockScreenActions(applicationContext)
+                                }
+                            }
+                        }
+                        SettingsDivider(colors)
+                        SettingsToggle(stringResource(R.string.grid_custom_tile_open_app),
+                            stringResource(R.string.grid_custom_tile_open_app_help), customTileOpenApp) { checked ->
+                            customTileOpenApp = checked
+                            saveSetting({ PanelSettings.setCustomTileOpenApp(applicationContext, checked) }) {
+                                if (customTileOpenApp == checked) {
+                                    customTileOpenApp = PanelSettings.configuredCustomTileOpenApp(applicationContext)
                                 }
                             }
                         }

@@ -1,6 +1,8 @@
 package immo.controlcentre;
 
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.DrawableWrapper;
 import android.media.AudioManager;
@@ -215,6 +217,7 @@ final class NativeTile implements TileSource {
     private final String id;
     private final Context context;
     private final Object tile;
+    private final String customTilePackage;
     private final boolean threeStageRinger;
     private final Handler main = new Handler(Looper.getMainLooper());
     private Consumer<State> observer;
@@ -396,6 +399,7 @@ final class NativeTile implements TileSource {
         this.id = id;
         this.context = context;
         this.tile = tile;
+        customTilePackage = resolveCustomTilePackage(id, tile);
         VibratorManager vibration = RINGER_MODE.equals(id) && api.ringer != null
                 ? context.getSystemService(VibratorManager.class) : null;
         threeStageRinger = vibration != null && vibration.getDefaultVibrator().hasVibrator();
@@ -413,6 +417,74 @@ final class NativeTile implements TileSource {
     View dialogAnchor(View view) { return api.dialogAnchor(view); }
 
     boolean isThreeStageRinger() { return threeStageRinger; }
+
+    /** True for a tile provided by a custom application's TileService, such as a VPN app's tile. */
+    boolean isCustomAppTile() { return customTilePackage != null; }
+
+    /** Opens the source application of a custom tile, returning false when there is nothing to launch. */
+    boolean openSourceApp() {
+        if (customTilePackage == null) return false;
+        Intent launch = context.getPackageManager().getLaunchIntentForPackage(customTilePackage);
+        if (launch == null) {
+            ControlCentreModule.moduleLog(Log.INFO, ControlCentreModule.TAG,
+                    "Custom tile app " + customTilePackage + " has no launcher activity", null);
+            return false;
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        try {
+            context.startActivity(launch);
+            collapsePanels();
+            ControlCentreModule.moduleLog(Log.INFO, ControlCentreModule.TAG,
+                    "Opened custom tile app " + customTilePackage, null);
+            return true;
+        } catch (RuntimeException error) {
+            ControlCentreModule.moduleLog(Log.WARN, ControlCentreModule.TAG,
+                    "Unable to open custom tile app " + customTilePackage, error);
+            return false;
+        }
+    }
+
+    private void collapsePanels() {
+        try {
+            Object bar = context.getSystemService("statusbar");
+            if (bar != null) bar.getClass().getMethod("collapsePanels").invoke(bar);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.d(ControlCentreModule.TAG, "Unable to collapse the panel after opening a custom tile app", error);
+        }
+    }
+
+    private static String resolveCustomTilePackage(String id, Object tile) {
+        boolean customSpec = id != null && id.startsWith("custom(") && id.endsWith(")");
+        boolean customClass = tile != null
+                && "com.android.systemui.qs.external.CustomTile".equals(tile.getClass().getName());
+        if (!customSpec && !customClass) return null;
+        if (customClass) {
+            try {
+                Object component = tile.getClass().getMethod("getComponent").invoke(tile);
+                if (component instanceof ComponentName name && !TextUtils.isEmpty(name.getPackageName())) {
+                    return name.getPackageName();
+                }
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                // Fall back to the tile field or the custom(...) spec.
+            }
+            try {
+                Object component = ControlCentreModule.field(tile.getClass(), "mComponent").get(tile);
+                if (component instanceof ComponentName name && !TextUtils.isEmpty(name.getPackageName())) {
+                    return name.getPackageName();
+                }
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                // Fall through to the spec.
+            }
+        }
+        if (customSpec) {
+            ComponentName component = ComponentName.unflattenFromString(
+                    id.substring("custom(".length(), id.length() - 1));
+            if (component != null && !TextUtils.isEmpty(component.getPackageName())) {
+                return component.getPackageName();
+            }
+        }
+        return null;
+    }
 
     private View slidingAnchor;
     private final Runnable clearSlide = () -> slidingAnchor = null;

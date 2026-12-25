@@ -111,6 +111,8 @@
     <string name="module_master_switch">Yamada tweaks</string>
     <string name="grid_lock_screen_actions">Плитки на экране блокировки</string>
     <string name="grid_lock_screen_actions_help">Нажимать и удерживать плитки и открывать папки на экране блокировки без разблокировки. Плитки, которые защищает сама система, всё равно могут попросить разблокировать</string>
+    <string name="grid_custom_tile_open_app">Открывать приложение по долгому нажатию</string>
+    <string name="grid_custom_tile_open_app_help">Долгое нажатие на плитку другого приложения открывает само приложение, а не его настройки. Системные плитки сохраняют обычное действие</string>
     <string name="grid_page_rail">Рейка панелей</string>
     <string name="grid_page_rail_help">Вертикальная рейка у правого края: основная панель, медиаплеер и до 4 дополнительных панелей, которые добавляются нажатием на «+». Долгое нажатие на значок дополнительной панели удаляет её. Проведите по рейке, чтобы переключать панели</string>
     <string name="grid_page_rail_icons">Значки боковой панели</string>

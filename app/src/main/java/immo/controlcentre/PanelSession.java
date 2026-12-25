@@ -150,6 +150,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private boolean wideFolders;
     private boolean whiteWideTiles;
     private boolean lockScreenActions;
+    private boolean customTileOpenApp;
     private final TileGrid grid;
     private final NativeWidgets.SliderPair sliderPair;
     private final SharedPreferences settings;
@@ -234,6 +235,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                     || PanelSettings.CASCADE.equals(key)
                     || PanelSettings.APPEARANCE.equals(key) || PanelSettings.WIDE_FOLDERS.equals(key)
                     || PanelSettings.WHITE_WIDE_TILES.equals(key) || PanelSettings.LOCK_SCREEN_ACTIONS.equals(key)
+                    || PanelSettings.CUSTOM_TILE_OPEN_APP.equals(key)
                     || PanelSettings.PAGE_RAIL.equals(key)
                     || PanelSettings.PAGE_RAIL_ICONS.equals(key) || PanelSettings.SHADE_THEME.equals(key)) {
                 root.removeCallbacks(applySettings);
@@ -261,12 +263,15 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             wideFolders = settings.getBoolean(PanelSettings.WIDE_FOLDERS, false);
             whiteWideTiles = settings.getBoolean(PanelSettings.WHITE_WIDE_TILES, false);
             lockScreenActions = settings.getBoolean(PanelSettings.LOCK_SCREEN_ACTIONS, PanelSettings.DEFAULT_LOCK_SCREEN_ACTIONS);
+            customTileOpenApp = settings.getBoolean(PanelSettings.CUSTOM_TILE_OPEN_APP,
+                    PanelSettings.DEFAULT_CUSTOM_TILE_OPEN_APP);
             shadeThemeRetries = 0;
             refreshShadeTheme();
             if (railMedia != null) railMedia.setShadeTheme(PanelSettings.ShadeTheme.read(settings));
             grid.setAppearance(appearance);
             grid.setWideFolders(wideFolders);
             grid.setWhiteWideTiles(whiteWideTiles);
+            grid.setCustomTileOpenApp(customTileOpenApp);
             railEnabled = settings.getBoolean(PanelSettings.PAGE_RAIL, false);
             rail.setIcons(PanelSettings.readRailIcons(settings));
         } catch (RuntimeException error) {
@@ -1395,8 +1400,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         boolean listening = root.isShown() && tilePanel.isShown();
         for (RailPanel panel : railPanels) {
             panel.setViewportHeight(scroll.viewportHeight());
-            panel.sync(appearance, wideFolders, whiteWideTiles, stockTileNamesEnabled(), locked, lockScreenActions,
-                    editing, listening, null);
+            panel.sync(appearance, wideFolders, whiteWideTiles, customTileOpenApp, stockTileNamesEnabled(), locked,
+                    lockScreenActions, editing, listening, null);
         }
         if (!railMounted) {
             railParams.leftMargin = left;

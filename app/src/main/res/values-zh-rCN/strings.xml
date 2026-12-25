@@ -105,6 +105,8 @@
     <string name="module_master_switch">Yamada 调整</string>
     <string name="grid_lock_screen_actions">锁屏上可操作磁贴</string>
     <string name="grid_lock_screen_actions_help">无需解锁即可在锁屏上点击或长按磁贴、打开文件夹。系统保护的磁贴仍可能要求解锁。</string>
+    <string name="grid_custom_tile_open_app">长按自定义磁贴打开应用</string>
+    <string name="grid_custom_tile_open_app_help">长按其他应用的磁贴时直接打开应用本身，而不是磁贴设置。系统磁贴保持原有的长按操作</string>
     <string name="grid_page_rail">面板侧栏</string>
     <string name="grid_page_rail_help">右侧竖栏包含主面板和媒体播放器，点击加号最多可添加 4 个面板。长按额外面板的图标可删除，沿侧栏滑动可切换面板。</string>
     <string name="grid_page_rail_icons">侧栏图标</string>

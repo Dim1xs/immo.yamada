@@ -58,6 +58,9 @@ public final class PanelSettings {
     /** Tiles can act on the lock screen when the firmware allows the action. */
     static final boolean DEFAULT_LOCK_SCREEN_ACTIONS = true;
     static final String LOCK_SCREEN_ACTIONS = "lock_screen_actions";
+    /** Long-pressing a third-party QS tile opens its app instead of the tile's preferences screen. */
+    static final boolean DEFAULT_CUSTOM_TILE_OPEN_APP = false;
+    static final String CUSTOM_TILE_OPEN_APP = "custom_tile_open_app";
     /**
      * Mark of each panel on the page rail, like favourites: a comma list of {@link #RAIL_ICONS} names for the
      * main panel and extra panels 1..4 (the media mark is fixed). Missing or unknown entries use the default.
@@ -239,6 +242,16 @@ public final class PanelSettings {
         return true;
     }
 
+    public static boolean configuredCustomTileOpenApp(Context context) {
+        return local(context).getBoolean(CUSTOM_TILE_OPEN_APP, DEFAULT_CUSTOM_TILE_OPEN_APP);
+    }
+
+    public static boolean setCustomTileOpenApp(Context context, boolean enabled) {
+        if (!local(context).edit().putBoolean(CUSTOM_TILE_OPEN_APP, enabled).commit()) return false;
+        publishLater(context, false);
+        return true;
+    }
+
     public static boolean configuredPageRail(Context context) {
         return local(context).getBoolean(PAGE_RAIL, false);
     }
@@ -333,6 +346,7 @@ public final class PanelSettings {
             boolean whiteWideTiles = configuredWhiteWideTiles(context);
             boolean pageRail = configuredPageRail(context);
             boolean lockScreenActions = configuredLockScreenActions(context);
+            boolean customTileOpenApp = configuredCustomTileOpenApp(context);
             String railIcons = formatRailIcons(configuredRailIcons(context));
             String appearance = local(context).getString(APPEARANCE, "");
             ShadeTheme shadeTheme = configuredShadeTheme(context);
@@ -345,12 +359,14 @@ public final class PanelSettings {
                     || preferences.getBoolean(WHITE_WIDE_TILES, false) != whiteWideTiles
                     || preferences.getBoolean(PAGE_RAIL, false) != pageRail
                     || preferences.getBoolean(LOCK_SCREEN_ACTIONS, DEFAULT_LOCK_SCREEN_ACTIONS) != lockScreenActions
+                    || preferences.getBoolean(CUSTOM_TILE_OPEN_APP, DEFAULT_CUSTOM_TILE_OPEN_APP) != customTileOpenApp
                     || !railIcons.equals(preferences.getString(PAGE_RAIL_ICONS, ""))) {
                 if (!preferences.edit().putBoolean(ENABLED, enabled)
                         .putBoolean(MODULE_ENABLED, moduleEnabled).putInt(CASCADE, cascade)
                         .putString(APPEARANCE, appearance).putBoolean(WIDE_FOLDERS, wideFolders)
                         .putBoolean(WHITE_WIDE_TILES, whiteWideTiles).putBoolean(PAGE_RAIL, pageRail)
                         .putBoolean(LOCK_SCREEN_ACTIONS, lockScreenActions)
+                        .putBoolean(CUSTOM_TILE_OPEN_APP, customTileOpenApp)
                         .putString(PAGE_RAIL_ICONS, railIcons).putString(SHADE_THEME, shadeTheme.settingValue()).commit()) {
                     Log.w(ControlCentreModule.TAG, "Unable to publish grid settings to LSPosed");
                 }

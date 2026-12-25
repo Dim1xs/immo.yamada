@@ -105,6 +105,8 @@
     <string name="module_master_switch">Yamada 트윅</string>
     <string name="grid_lock_screen_actions">잠금 화면에서 타일 사용</string>
     <string name="grid_lock_screen_actions_help">잠금을 해제하지 않고 타일을 탭하거나 길게 누르고 폴더를 열 수 있습니다. 시스템에서 보호하는 타일은 잠금 해제가 필요할 수 있습니다.</string>
+    <string name="grid_custom_tile_open_app">커스텀 타일 길게 누르기로 앱 열기</string>
+    <string name="grid_custom_tile_open_app_help">다른 앱의 타일을 길게 누르면 타일 설정 대신 해당 앱 자체를 엽니다. 시스템 타일은 기존 길게 누르기 동작을 유지합니다</string>
     <string name="grid_page_rail">패널 사이드바</string>
     <string name="grid_page_rail_help">오른쪽 사이드바에서 메인 패널과 미디어 플레이어로 이동합니다. 더하기 버튼으로 패널을 최대 4개 추가할 수 있습니다. 추가 패널의 아이콘을 길게 누르면 삭제되고, 사이드바를 따라 밀면 패널이 전환됩니다.</string>
     <string name="grid_page_rail_icons">사이드바 아이콘</string>
