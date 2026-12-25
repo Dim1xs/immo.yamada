@@ -988,6 +988,8 @@ open class CustomizerActivity : WidgetActivity() {
                     onClick = { openDashboardLink("https://t.me/KostubetTopics") })
                 SettingsDivider(colors)
                 SettingsRow(colors, stringResource(R.string.dashboard_repository), icon = SettingsIcon.REPOSITORY,
+                    onClick = { openDashboardLink("https://github.com/Dim1xs/immo.yamada") })
+                SettingsRow(colors, stringResource(R.string.dashboard_repository), summary = "Original repository", icon = SettingsIcon.REPOSITORY,
                     onClick = { openDashboardLink("https://github.com/immorgue/immo.yamada") })
             }
         }
@@ -1005,12 +1007,14 @@ open class CustomizerActivity : WidgetActivity() {
 
     @Composable
     private fun ContributorsContent(colors: SettingsColors) {
-        SettingsGroup(colors, stringResource(R.string.dashboard_project_contributors)) {
-            SettingsRow(colors, "immorgue", avatar = R.drawable.contributor_immorgue)
+        SettingsGroup(colors, stringResource(R.string.dashboard_authors)) {
+            SettingsRow(colors, "immorgue", summary = "Author of Yamada", avatar = R.drawable.contributor_immorgue, onClick = { openDashboardLink("https://github.com/immorgue/") })
             SettingsDivider(colors)
-            SettingsRow(colors, "Seraphim", avatar = R.drawable.contributor_seraphim)
+            SettingsRow(colors, "Dim1xs", summary = "Author of fork", avatar = R.drawable.contributor_dim1xs, onClick = { openDashboardLink("https://github.com/Dim1xs/") })
         }
-        SettingsGroup(colors, stringResource(R.string.dashboard_project_helpers)) {
+        SettingsGroup(colors, stringResource(R.string.dashboard_project_contributors) + " ( Yamada )") {
+            SettingsRow(colors, "Seraphim", summary = "Contributor", avatar = R.drawable.contributor_seraphim)
+            SettingsDivider(colors)
             SettingsRow(colors, "Kostubet", summary = "UI source code")
         }
     }

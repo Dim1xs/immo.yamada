@@ -1,5 +1,5 @@
 <resources>
-    <string name="customizer_name" translatable="false">Yamada</string>
+    <string name="customizer_name" translatable="false">Yamada Fork</string>
     <string name="customizer_description">Control centre and lock screen customization for ColorOS.</string>
     <string name="customizer_home">Home</string>
     <string name="customizer_modules">Tweaks</string>
@@ -107,7 +107,7 @@
     <string name="shortcut_brightness">Brightness · %1$d%%</string>
     <string name="shortcut_background_opacity">Background opacity · %1$d%%</string>
     <string name="shortcut_active_material">Active tile material on logo</string>
-    <string name="module_master_switch">Yamada tweaks</string>
+    <string name="module_master_switch">Module</string>
     <string name="grid_lock_screen_actions">Tiles work on lock screen</string>
     <string name="grid_lock_screen_actions_help">Tap and long-press tiles, and open folders, on the lock screen without unlocking first. Tiles that the system itself protects may still ask to unlock</string>
     <string name="grid_custom_tile_open_app">Open app on custom tile long-press</string>

@@ -59,7 +59,6 @@ A single broadcast can carry two render contexts: `text_1x1` / `icon_1x1` update
 
 Sample senders live in separate repositories so each can be built and shipped independently:
 
-- [Love Days](https://github.com/Dim1xs/yamada-love-days) — draws a heart and a day counter, switches between the 1×1 and 2×1 layouts, sends the card at midnight, and reschedules after boot.
 - [Sample Widget](https://github.com/Dim1xs/yamada-sample-widget) — minimal sender that only pushes the white text `Sample` in 1×1 and 2×1 modes.
 
 ## Build

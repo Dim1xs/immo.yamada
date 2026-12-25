@@ -189,13 +189,18 @@ internal fun YamadaHero(version: String, palette: SettingsPalette) {
             )
         }
         Column(
-            Modifier.align(Alignment.BottomStart).padding(start = 22.dp, end = 18.dp, top = 18.dp, bottom = 17.dp),
+            Modifier.align(Alignment.TopStart).padding(start = 22.dp, end = 18.dp, top = 10.dp, bottom = 25.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 title, Modifier.semantics { heading() },
                 color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.SemiBold,
             )
+        }
+        Column(
+            Modifier.align(Alignment.BottomStart).padding(start = 22.dp, end = 18.dp, top = 25.dp, bottom = 17.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             COUITheme(colors = materialColors) {
                 CompositionLocalProvider(LocalMaterialBackdrop provides material) {
                     Box(
@@ -217,7 +222,7 @@ private fun LandscapeArtwork(modifier: Modifier) {
     Layout(
         modifier = modifier,
         content = {
-            Image(painterResource(R.drawable.yamada_hero), contentDescription = null, contentScale = ContentScale.Crop)
+            Image(painterResource(R.drawable.banner), contentDescription = null, contentScale = ContentScale.Crop)
         },
     ) { content, constraints ->
         val width = constraints.maxWidth
