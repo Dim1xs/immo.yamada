@@ -4,7 +4,7 @@
 
 Модуль LSPosed для шторки управления и экрана блокировки ColorOS.
 
-[Скачать APK](https://github.com/immorgue/immo.yamada/releases/latest)
+[Скачать APK](https://github.com/Dim1xs/immo.yamada/actions/workflows/build.yml?query=branch%3Aimpl)
 
 ## Возможности
 

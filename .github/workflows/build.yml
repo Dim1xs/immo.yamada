@@ -3,7 +3,7 @@ name: build
 on:
   workflow_dispatch:
   push:
-    branches: [ test, main ]
+    branches: [ impl, main ]
 
 permissions:
   contents: read

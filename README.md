@@ -4,7 +4,7 @@
 
 LSPosed module for the ColorOS Control Centre and lock screen.
 
-[Download APK](https://github.com/immorgue/immo.yamada/releases/latest)
+[Download APK](https://github.com/Dim1xs/immo.yamada/actions/workflows/build.yml?query=branch%3Aimpl)
 
 ## Features
 
@@ -73,7 +73,7 @@ On Windows, double-click `build-app.bat` or `build-all.bat`. They discover a JDK
 
 The APK is written to `app/build/outputs/apk/debug/`.
 
-[`.github/workflows/build.yml`](.github/workflows/build.yml) builds the APK on every push to `test` or `main` and uploads it as the `yamada-debug` artifact, also linked from the run summary.
+[`.github/workflows/build.yml`](.github/workflows/build.yml) builds the APK on every push to `impl` or `main` and uploads it as the `yamada-debug` artifact, also linked from the run summary.
 
 ## Translations
 
