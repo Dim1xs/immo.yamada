@@ -2242,75 +2242,6 @@ final class TileGrid extends ViewGroup {
         private FolderCreation creation;
         private FolderSpring creationMotion;
         private float creationProgress = 1;
-        private NativeTile pressedCustomTile;
-        private View pressedCustomView;
-        private boolean customPress;
-        private float pressX, pressY;
-        private final int pressSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
-        private final Runnable customLongPress = () -> {
-            NativeTile tile = pressedCustomTile;
-            View view = pressedCustomView;
-            if (tile == null) return;
-            pressedCustomTile = null;
-            pressedCustomView = null;
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-            if (!tile.openSourceApp() && view != null) tile.longClick(view);
-        };
-
-        private Thumbnail customThumbnailAt(float x, float y) {
-            List<TileView> members = folderMembers(id).stream().limit(FOLDER_PREVIEW_COUNT).toList();
-            for (int i = members.size() - 1; i >= 0; i--) {
-                if (!(members.get(i).source instanceof NativeTile tile) || !tile.isCustomAppTile()) continue;
-                Thumbnail thumbnail = thumbnails.get(tile.id());
-                if (thumbnail == null) continue;
-                thumbnailBounds(i, miniBounds);
-                if (miniBounds.contains(x, y)) return thumbnail;
-            }
-            return null;
-        }
-
-        private void cancelCustomPress() {
-            removeCallbacks(customLongPress);
-            pressedCustomTile = null;
-            pressedCustomView = null;
-            customPress = false;
-        }
-
-        @Override public boolean dispatchTouchEvent(MotionEvent event) {
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                cancelCustomPress();
-                if (customTileOpenApp) {
-                    Thumbnail hit = customThumbnailAt(event.getX(), event.getY());
-                    if (hit != null) {
-                        customPress = true;
-                        pressedCustomTile = hit.tile();
-                        pressedCustomView = hit.view();
-                        pressX = event.getX();
-                        pressY = event.getY();
-                        postDelayed(customLongPress, ViewConfiguration.getLongPressTimeout());
-                        return true;
-                    }
-                }
-            } else if (customPress) {
-                if (action == MotionEvent.ACTION_MOVE) {
-                    if (pressedCustomTile != null && Math.hypot(event.getX() - pressX, event.getY() - pressY) > pressSlop) {
-                        removeCallbacks(customLongPress);
-                        pressedCustomTile = null;
-                        pressedCustomView = null;
-                    }
-                } else if (action == MotionEvent.ACTION_UP) {
-                    boolean tap = pressedCustomTile != null;
-                    cancelCustomPress();
-                    TileView folder = tiles.get(id);
-                    if (tap && folder != null) showFolder(folder);
-                } else if (action == MotionEvent.ACTION_CANCEL) {
-                    cancelCustomPress();
-                }
-                return true;
-            }
-            return super.dispatchTouchEvent(event);
-        }
 
         private record Thumbnail(NativeTile tile, View view) {}
         private boolean fourFullTiles;
@@ -2396,7 +2327,6 @@ final class TileGrid extends ViewGroup {
         }
 
         void release() {
-            cancelCustomPress();
             finishCreation();
             if (surface != null) nativeTile.releaseSquareSurface(surface);
             for (Thumbnail thumbnail : thumbnails.values()) thumbnail.tile().releaseView(thumbnail.view());
